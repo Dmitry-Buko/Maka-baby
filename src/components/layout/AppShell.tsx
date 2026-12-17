@@ -7,6 +7,7 @@ import {
   BarChart3,
   Bell,
   Clock,
+  HeartPulse,
   Home,
   Moon,
   Settings,
@@ -17,11 +18,20 @@ import {
 import { useApp } from "@/components/providers/AppProvider";
 import { OnboardingView } from "@/components/onboarding/OnboardingView";
 
-const NAV_ITEMS = [
+const DESKTOP_NAV_ITEMS = [
   { href: "/", label: "Сегодня", icon: Home },
   { href: "/timeline", label: "Лента", icon: Clock },
+  { href: "/health", label: "Здоровье", icon: HeartPulse },
   { href: "/stats", label: "Статистика", icon: BarChart3 },
   { href: "/reminders", label: "Напоминания", icon: Bell },
+  { href: "/settings", label: "Семья", icon: Settings },
+];
+
+const MOBILE_NAV_ITEMS = [
+  { href: "/", label: "Сегодня", icon: Home },
+  { href: "/timeline", label: "Лента", icon: Clock },
+  { href: "/health", label: "Здоровье", icon: HeartPulse },
+  { href: "/stats", label: "Статистика", icon: BarChart3 },
   { href: "/settings", label: "Семья", icon: Settings },
 ];
 
@@ -86,7 +96,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <nav className="space-y-1.5">
-            {NAV_ITEMS.map((item) => {
+            {DESKTOP_NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = pathname === item.href;
               return (
@@ -123,14 +133,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Mobile Bottom Navigation */}
       <nav
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t safe-bottom"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t safe-bottom print:hidden"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-subtle)",
         }}
       >
         <div className="grid grid-cols-5 px-2 pt-2">
-          {NAV_ITEMS.map((item) => {
+          {MOBILE_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.href;
             return (

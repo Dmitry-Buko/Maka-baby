@@ -10,7 +10,15 @@ import {
   type SyncStatus,
 } from "@/lib/sync/syncEngine";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
-import type { BabyProfile, CareEvent, FamilySettings, ReminderItem } from "@/types/baby";
+import type {
+  BabyProfile,
+  CareEvent,
+  FamilySettings,
+  Measurement,
+  ReminderItem,
+  ToothRecord,
+  VaccinationRecord,
+} from "@/types/baby";
 
 interface AppContextValue {
   isReady: boolean;
@@ -18,6 +26,9 @@ interface AppContextValue {
   settings: FamilySettings | null;
   events: CareEvent[];
   reminders: ReminderItem[];
+  measurements: Measurement[];
+  vaccinations: VaccinationRecord[];
+  teeth: ToothRecord[];
   syncStatus: SyncStatus;
   theme: "day" | "night";
   toggleTheme: () => Promise<void>;
@@ -49,6 +60,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     []
   );
   const reminders = useLiveQuery(() => db.reminders.toArray(), [], []);
+  const measurements = useLiveQuery(
+    () => db.measurements.orderBy("measuredAt").toArray(),
+    [],
+    []
+  );
+  const vaccinations = useLiveQuery(() => db.vaccinations.toArray(), [], []);
+  const teeth = useLiveQuery(() => db.teeth.toArray(), [], []);
 
   const isReady = babies !== undefined && settings !== undefined;
   const baby = babies && babies.length > 0 ? babies[0] : null;
@@ -110,12 +128,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       settings: settings ?? null,
       events: events ?? [],
       reminders: reminders ?? [],
+      measurements: measurements ?? [],
+      vaccinations: vaccinations ?? [],
+      teeth: teeth ?? [],
       syncStatus,
       theme,
       toggleTheme,
       nowTick,
     }),
-    [isReady, baby, settings, events, reminders, syncStatus, theme, nowTick]
+    [isReady, baby, settings, events, reminders, measurements, vaccinations, teeth, syncStatus, theme, nowTick]
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

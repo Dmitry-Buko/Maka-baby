@@ -6,6 +6,7 @@ import { useApp } from "@/components/providers/AppProvider";
 import { updateBabyProfile } from "@/lib/db/actions";
 import { db } from "@/lib/db/dexie";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
+import { CloudSyncCard } from "@/components/settings/CloudSyncCard";
 
 export default function SettingsPage() {
   const { baby, settings, theme, toggleTheme, syncStatus } = useApp();
@@ -139,6 +140,8 @@ export default function SettingsPage() {
             {copied ? "Скопировано" : "Копировать"}
           </button>
         </div>
+
+        <CloudSyncCard settings={settings} />
 
         {!isSupabaseConfigured() && (
           <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>

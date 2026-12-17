@@ -3,14 +3,20 @@ import type {
   BabyProfile,
   CareEvent,
   FamilySettings,
+  Measurement,
   ReminderItem,
   SyncQueueItem,
+  ToothRecord,
+  VaccinationRecord,
 } from "@/types/baby";
 
 class MakaBabyDB extends Dexie {
   babies!: EntityTable<BabyProfile, "id">;
   careEvents!: EntityTable<CareEvent, "id">;
   reminders!: EntityTable<ReminderItem, "id">;
+  measurements!: EntityTable<Measurement, "id">;
+  vaccinations!: EntityTable<VaccinationRecord, "id">;
+  teeth!: EntityTable<ToothRecord, "id">;
   settings!: EntityTable<FamilySettings, "id">;
   syncQueue!: EntityTable<SyncQueueItem, "id">;
 
@@ -20,6 +26,16 @@ class MakaBabyDB extends Dexie {
       babies: "id, familyId, updatedAt",
       careEvents: "id, babyId, familyId, type, startedAt, isActive, deletedAt",
       reminders: "id, babyId, familyId, type, enabled",
+      settings: "id",
+      syncQueue: "++id, table, recordId, createdAt",
+    });
+    this.version(2).stores({
+      babies: "id, familyId, updatedAt",
+      careEvents: "id, babyId, familyId, type, startedAt, isActive, deletedAt",
+      reminders: "id, babyId, familyId, type, enabled",
+      measurements: "id, babyId, familyId, measuredAt",
+      vaccinations: "id, babyId, familyId, vaccineCode, status",
+      teeth: "id, babyId, familyId, toothCode",
       settings: "id",
       syncQueue: "++id, table, recordId, createdAt",
     });

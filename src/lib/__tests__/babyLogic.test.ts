@@ -6,6 +6,8 @@ import {
   getLastBreastSide,
   getMinutesSinceLastWake,
 } from "@/lib/stats/statsCalculator";
+import { estimateWhoPercentileLabel, getWhoCurve } from "@/lib/health/whoStandards";
+import { BABY_TEETH_CATALOG, DEFAULT_VACCINE_SCHEDULE } from "@/lib/health/healthCatalog";
 import type { CareEvent } from "@/types/baby";
 
 describe("ageCalculator & developmentData", () => {
@@ -115,5 +117,23 @@ describe("statsCalculator", () => {
     expect(summary.dirtyDiapers).toBe(1);
     expect(summary.sleepMinutes).toBe(75);
     expect(summary.sleepSessions).toBe(1);
+  });
+});
+
+describe("WHO growth standards & health catalog", () => {
+  it("provides 13 monthly WHO points (0..12 months) for boys and girls", () => {
+    expect(getWhoCurve("weightKg", "boy")).toHaveLength(13);
+    expect(getWhoCurve("heightCm", "girl")).toHaveLength(13);
+    expect(getWhoCurve("headCm", "boy")).toHaveLength(13);
+  });
+
+  it("classifies median weight within normal 15-85 percentile band", () => {
+    const label = estimateWhoPercentileLabel("weightKg", "boy", 3, 6.4);
+    expect(label).toContain("15–85");
+  });
+
+  it("has complete 20 baby teeth and default vaccine schedule", () => {
+    expect(BABY_TEETH_CATALOG).toHaveLength(20);
+    expect(DEFAULT_VACCINE_SCHEDULE.length).toBeGreaterThanOrEqual(10);
   });
 });

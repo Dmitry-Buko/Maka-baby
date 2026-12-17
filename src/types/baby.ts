@@ -108,9 +108,48 @@ export interface ReminderItem {
   updatedAt: string;
 }
 
+export interface Measurement {
+  id: string;
+  familyId: string;
+  babyId: string;
+  measuredAt: string; // ISO string
+  weightG?: number | null;
+  heightCm?: number | null;
+  headCm?: number | null;
+  notes?: string;
+  updatedAt: string;
+}
+
+export type VaccinationStatus = "pending" | "done" | "skipped";
+
+export interface VaccinationRecord {
+  id: string;
+  familyId: string;
+  babyId: string;
+  vaccineCode: string;
+  title: string;
+  recommendedAgeLabel: string;
+  recommendedMonth: number;
+  status: VaccinationStatus;
+  administeredAt?: string | null;
+  brand?: string;
+  notes?: string;
+  updatedAt: string;
+}
+
+export interface ToothRecord {
+  id: string;
+  familyId: string;
+  babyId: string;
+  toothCode: string;
+  eruptedAt: string; // ISO date
+  notes?: string;
+  updatedAt: string;
+}
+
 export interface SyncQueueItem {
   id?: number;
-  table: "babies" | "care_events" | "reminders";
+  table: "babies" | "care_events" | "reminders" | "measurements" | "vaccinations" | "teeth";
   recordId: string;
   action: "upsert" | "delete";
   payload: Record<string, unknown>;

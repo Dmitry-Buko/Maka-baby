@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import {
   Baby,
+  Bell,
   ChevronRight,
   Droplets,
   Heart,
@@ -82,6 +83,13 @@ export default function TodayPage() {
 
         <div className="flex items-center gap-2">
           <WhiteNoiseButton />
+          <Link
+            href="/reminders"
+            aria-label="Напоминания"
+            className="md:hidden p-2.5 rounded-xl soft-surface transition-transform active:scale-95"
+          >
+            <Bell className="w-4 h-4" style={{ color: "var(--text-secondary)" }} />
+          </Link>
           <button
             type="button"
             onClick={toggleTheme}
