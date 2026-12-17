@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Copy, Download, Moon, Smartphone, Sun, Users } from "lucide-react";
+import { Download, Moon, Smartphone, Sun, Users } from "lucide-react";
 import { useApp } from "@/components/providers/AppProvider";
 import { updateBabyProfile } from "@/lib/db/actions";
 import { db } from "@/lib/db/dexie";
@@ -13,9 +13,20 @@ export default function SettingsPage() {
   const [name, setName] = useState(baby?.name ?? "");
   const [birthDate, setBirthDate] = useState(baby?.birthDate.slice(0, 10) ?? "");
   const [savedNotice, setSavedNotice] = useState(false);
-  const [copied, setCopied] = useState(false);
 
   if (!baby || !settings) return null;
+
+  const syncBadge = !isSupabaseConfigured()
+    ? { label: "Локальный режим", bg: "var(--bg-surface-soft)", color: "var(--text-secondary)" }
+    : syncStatus === "synced"
+    ? { label: "Активна", bg: "var(--accent-diaper-soft)", color: "var(--accent-diaper)" }
+    : syncStatus === "syncing"
+    ? { label: "Синхронизация...", bg: "var(--bg-surface-soft)", color: "var(--text-secondary)" }
+    : syncStatus === "offline"
+    ? { label: "Оффлайн", bg: "var(--accent-extra-soft)", color: "var(--accent-extra)" }
+    : syncStatus === "error"
+    ? { label: "Ошибка связи", bg: "var(--accent-primary-soft)", color: "var(--accent-primary)" }
+    : { label: "Не подключена", bg: "var(--bg-surface-soft)", color: "var(--text-muted)" };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -26,16 +37,6 @@ export default function SettingsPage() {
     });
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 2500);
-  };
-
-  const handleCopyInvite = async () => {
-    try {
-      await navigator.clipboard.writeText(settings.inviteCode);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // ignore
-    }
   };
 
   const handleExportJson = async () => {
@@ -107,38 +108,17 @@ export default function SettingsPage() {
 
       {/* Family Room & Cloud Sync */}
       <section className="card-surface rounded-3xl p-5 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-bold flex items-center gap-2">
             <Users className="w-5 h-5" style={{ color: "var(--accent-primary)" }} />
             Семейная синхронизация
           </h2>
           <span
-            className="text-xs font-semibold px-2.5 py-1 rounded-full soft-surface"
-            style={{ color: "var(--text-secondary)" }}
+            className="text-xs font-semibold px-2.5 py-1 rounded-full shrink-0"
+            style={{ backgroundColor: syncBadge.bg, color: syncBadge.color }}
           >
-            {isSupabaseConfigured() ? `Облако: ${syncStatus}` : "Локальный режим"}
+            {syncBadge.label}
           </span>
-        </div>
-
-        <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-          Передайте этот код приглашения второму родителю (маме или папе), чтобы видеть все кормления, подгузники и сны в реальном времени.
-        </p>
-
-        <div className="flex items-center justify-between p-3.5 rounded-2xl soft-surface">
-          <div>
-            <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-              Код семьи
-            </div>
-            <div className="text-lg font-mono font-bold tracking-wider">{settings.inviteCode}</div>
-          </div>
-          <button
-            type="button"
-            onClick={handleCopyInvite}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold card-surface flex items-center gap-1.5"
-          >
-            {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-            {copied ? "Скопировано" : "Копировать"}
-          </button>
         </div>
 
         <CloudSyncCard settings={settings} />
