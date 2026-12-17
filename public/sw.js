@@ -1,4 +1,4 @@
-const CACHE_NAME = "maka-baby-v1";
+const CACHE_NAME = "maka-baby-v2";
 const OFFLINE_ASSETS = ["/", "/manifest.webmanifest", "/icons/icon-192.svg", "/icons/icon-512.svg"];
 
 self.addEventListener("install", (event) => {

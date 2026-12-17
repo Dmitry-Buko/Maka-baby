@@ -13,6 +13,11 @@ import type {
 
 export type SyncStatus = "local" | "synced" | "syncing" | "offline" | "error";
 
+export interface SyncResult {
+  status: SyncStatus;
+  error?: string;
+}
+
 interface RemoteCareEventRow {
   id: string;
   family_id: string;
@@ -62,30 +67,50 @@ function fromRemoteEvent(row: RemoteCareEventRow): CareEvent {
   };
 }
 
-export async function flushSyncQueue(): Promise<SyncStatus> {
-  if (!isSupabaseConfigured()) return "local";
-  if (typeof navigator !== "undefined" && !navigator.onLine) return "offline";
+export function shouldDiscardStaleQueueItem(
+  payloadFamilyId: unknown,
+  activeFamilyId: string | undefined
+): boolean {
+  if (!activeFamilyId || typeof payloadFamilyId !== "string") return false;
+  return payloadFamilyId !== activeFamilyId;
+}
+
+export async function flushSyncQueue(): Promise<SyncResult> {
+  if (!isSupabaseConfigured()) return { status: "local" };
+  if (typeof navigator !== "undefined" && !navigator.onLine) return { status: "offline" };
 
   const supabase = getSupabaseClient();
-  if (!supabase) return "local";
+  if (!supabase) return { status: "local" };
 
   const {
     data: { session },
   } = await supabase.auth.getSession();
-  if (!session) return "local";
+  if (!session) return { status: "local" };
+
+  const activeSettings = await db.settings.get("current");
+  const activeFamilyId = activeSettings?.familyId;
 
   const items = await db.syncQueue.orderBy("id").toArray();
-  if (items.length === 0) return "synced";
+  if (items.length === 0) return { status: "synced" };
 
-  try {
-    for (const item of items) {
+  let lastError: string | undefined;
+
+  for (const item of items) {
+    // Отбрасываем устаревшие элементы от временной семьи (до входа по коду)
+    if (shouldDiscardStaleQueueItem(item.payload.familyId, activeFamilyId)) {
+      if (item.id !== undefined) await db.syncQueue.delete(item.id);
+      continue;
+    }
+
+    try {
+      let error: { message: string; code?: string } | null = null;
+
       if (item.table === "care_events") {
         const remote = toRemoteEvent(item.payload as unknown as CareEvent);
-        const { error } = await supabase.from("care_events").upsert(remote);
-        if (error) throw error;
+        ({ error } = await supabase.from("care_events").upsert(remote));
       } else if (item.table === "babies") {
         const b = item.payload as Record<string, unknown>;
-        const { error } = await supabase.from("babies").upsert({
+        ({ error } = await supabase.from("babies").upsert({
           id: b.id,
           family_id: b.familyId,
           name: b.name,
@@ -94,11 +119,10 @@ export async function flushSyncQueue(): Promise<SyncStatus> {
           birth_weight_g: b.birthWeightG ?? null,
           birth_height_cm: b.birthHeightCm ?? null,
           updated_at: b.updatedAt,
-        });
-        if (error) throw error;
+        }));
       } else if (item.table === "reminders") {
         const r = item.payload as Record<string, unknown>;
-        const { error } = await supabase.from("reminders").upsert({
+        ({ error } = await supabase.from("reminders").upsert({
           id: r.id,
           family_id: r.familyId,
           baby_id: r.babyId,
@@ -110,11 +134,10 @@ export async function flushSyncQueue(): Promise<SyncStatus> {
           notify_push: r.notifyPush,
           notify_telegram: r.notifyTelegram,
           updated_at: r.updatedAt,
-        });
-        if (error) throw error;
+        }));
       } else if (item.table === "measurements") {
         const m = item.payload as unknown as Measurement;
-        const { error } = await supabase.from("measurements").upsert({
+        ({ error } = await supabase.from("measurements").upsert({
           id: m.id,
           family_id: m.familyId,
           baby_id: m.babyId,
@@ -124,11 +147,10 @@ export async function flushSyncQueue(): Promise<SyncStatus> {
           head_cm: m.headCm ?? null,
           notes: m.notes ?? null,
           updated_at: m.updatedAt,
-        });
-        if (error) throw error;
+        }));
       } else if (item.table === "vaccinations") {
         const v = item.payload as unknown as VaccinationRecord;
-        const { error } = await supabase.from("vaccinations").upsert({
+        ({ error } = await supabase.from("vaccinations").upsert({
           id: v.id,
           family_id: v.familyId,
           baby_id: v.babyId,
@@ -141,11 +163,10 @@ export async function flushSyncQueue(): Promise<SyncStatus> {
           brand: v.brand ?? null,
           notes: v.notes ?? null,
           updated_at: v.updatedAt,
-        });
-        if (error) throw error;
+        }));
       } else if (item.table === "teeth") {
         const t = item.payload as unknown as ToothRecord;
-        const { error } = await supabase.from("teeth").upsert({
+        ({ error } = await supabase.from("teeth").upsert({
           id: t.id,
           family_id: t.familyId,
           baby_id: t.babyId,
@@ -153,18 +174,195 @@ export async function flushSyncQueue(): Promise<SyncStatus> {
           erupted_at: t.eruptedAt,
           notes: t.notes ?? null,
           updated_at: t.updatedAt,
-        });
-        if (error) throw error;
+        }));
+      }
+
+      if (error) {
+        lastError = `${item.table}: ${error.message}`;
+        // Если ошибка прав RLS / некорректных данных (42501 / 23503), убираем «отравленный» элемент, чтобы не блокировал очередь
+        if (error.code === "42501" || error.code === "23503" || error.code === "22P02") {
+          if (item.id !== undefined) await db.syncQueue.delete(item.id);
+        }
+        continue;
       }
 
       if (item.id !== undefined) {
         await db.syncQueue.delete(item.id);
       }
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : "Ошибка сети при синхронизации";
+      return { status: "error", error: lastError };
     }
-    return "synced";
-  } catch {
-    return "error";
   }
+
+  return lastError ? { status: "error", error: lastError } : { status: "synced" };
+}
+
+export async function pullFamilyData(familyId: string): Promise<SyncResult> {
+  if (!isSupabaseConfigured()) return { status: "local" };
+  if (typeof navigator !== "undefined" && !navigator.onLine) return { status: "offline" };
+
+  const supabase = getSupabaseClient();
+  if (!supabase) return { status: "local" };
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session) return { status: "local" };
+
+  try {
+    const [babiesRes, eventsRes, remRes, measRes, vacRes, teethRes] = await Promise.all([
+      supabase.from("babies").select("*").eq("family_id", familyId),
+      supabase.from("care_events").select("*").eq("family_id", familyId),
+      supabase.from("reminders").select("*").eq("family_id", familyId),
+      supabase.from("measurements").select("*").eq("family_id", familyId),
+      supabase.from("vaccinations").select("*").eq("family_id", familyId),
+      supabase.from("teeth").select("*").eq("family_id", familyId),
+    ]);
+
+    const firstErr =
+      babiesRes.error ||
+      eventsRes.error ||
+      remRes.error ||
+      measRes.error ||
+      vacRes.error ||
+      teethRes.error;
+    if (firstErr) {
+      return { status: "error", error: firstErr.message };
+    }
+
+    await db.transaction(
+      "rw",
+      [db.babies, db.careEvents, db.reminders, db.measurements, db.vaccinations, db.teeth],
+      async () => {
+        if (babiesRes.data && babiesRes.data.length > 0) {
+          for (const b of babiesRes.data) {
+            const local = await db.babies.get(b.id);
+            if (!local || new Date(b.updated_at) >= new Date(local.updatedAt)) {
+              await db.babies.put({
+                id: b.id,
+                familyId: b.family_id,
+                name: b.name,
+                gender: b.gender,
+                birthDate: b.birth_date,
+                birthWeightG: b.birth_weight_g ?? undefined,
+                birthHeightCm: b.birth_height_cm ? Number(b.birth_height_cm) : undefined,
+                createdAt: b.created_at,
+                updatedAt: b.updated_at,
+              });
+            }
+          }
+        }
+
+        if (eventsRes.data) {
+          for (const row of eventsRes.data as RemoteCareEventRow[]) {
+            const remote = fromRemoteEvent(row);
+            const local = await db.careEvents.get(remote.id);
+            if (!local || new Date(remote.updatedAt) >= new Date(local.updatedAt)) {
+              await db.careEvents.put(remote);
+            }
+          }
+        }
+
+        if (remRes.data) {
+          for (const r of remRes.data) {
+            const local = await db.reminders.get(r.id);
+            if (!local || new Date(r.updated_at) >= new Date(local.updatedAt)) {
+              await db.reminders.put({
+                id: r.id,
+                familyId: r.family_id,
+                babyId: r.baby_id,
+                type: r.type,
+                title: r.title,
+                intervalMinutes: r.interval_minutes,
+                dailyTime: r.daily_time,
+                enabled: r.enabled,
+                notifyPush: r.notify_push,
+                notifyTelegram: r.notify_telegram,
+                updatedAt: r.updated_at,
+              });
+            }
+          }
+        }
+
+        if (measRes.data) {
+          for (const m of measRes.data) {
+            const updatedAt = m.updated_at ?? m.created_at;
+            const local = await db.measurements.get(m.id);
+            if (!local || new Date(updatedAt) >= new Date(local.updatedAt)) {
+              await db.measurements.put({
+                id: m.id,
+                familyId: m.family_id,
+                babyId: m.baby_id,
+                measuredAt: m.measured_at,
+                weightG: m.weight_g,
+                heightCm: m.height_cm ? Number(m.height_cm) : null,
+                headCm: m.head_cm ? Number(m.head_cm) : null,
+                notes: m.notes ?? undefined,
+                updatedAt,
+              });
+            }
+          }
+        }
+
+        if (vacRes.data) {
+          for (const v of vacRes.data) {
+            const local = await db.vaccinations.get(v.id);
+            if (!local || new Date(v.updated_at) >= new Date(local.updatedAt)) {
+              await db.vaccinations.put({
+                id: v.id,
+                familyId: v.family_id,
+                babyId: v.baby_id,
+                vaccineCode: v.vaccine_code,
+                title: v.title,
+                recommendedAgeLabel: v.recommended_age_label,
+                recommendedMonth: v.recommended_month,
+                status: v.status,
+                administeredAt: v.administered_at,
+                brand: v.brand ?? undefined,
+                notes: v.notes ?? undefined,
+                updatedAt: v.updated_at,
+              });
+            }
+          }
+        }
+
+        if (teethRes.data) {
+          for (const t of teethRes.data) {
+            const local = await db.teeth.get(t.id);
+            if (!local || new Date(t.updated_at) >= new Date(local.updatedAt)) {
+              await db.teeth.put({
+                id: t.id,
+                familyId: t.family_id,
+                babyId: t.baby_id,
+                toothCode: t.tooth_code,
+                eruptedAt: t.erupted_at,
+                notes: t.notes ?? undefined,
+                updatedAt: t.updated_at,
+              });
+            }
+          }
+        }
+      }
+    );
+
+    return { status: "synced" };
+  } catch (err) {
+    return {
+      status: "error",
+      error: err instanceof Error ? err.message : "Ошибка загрузки данных семьи",
+    };
+  }
+}
+
+export async function syncFamilyFull(familyId: string): Promise<SyncResult> {
+  const pushRes = await flushSyncQueue();
+  if (pushRes.status === "local" || pushRes.status === "offline") {
+    return pushRes;
+  }
+  const pullRes = await pullFamilyData(familyId);
+  if (pushRes.status === "error") return pushRes;
+  return pullRes;
 }
 
 export async function enableCloudFamily(settings: FamilySettings): Promise<{ ok: boolean; error?: string }> {
@@ -183,7 +381,6 @@ export async function enableCloudFamily(settings: FamilySettings): Promise<{ ok:
     return { ok: false, error: rpcError.message };
   }
 
-  // Ставим все текущие локальные данные в очередь на выгрузку в облако
   const [babies, events, reminders, measurements, vaccinations, teeth] = await Promise.all([
     db.babies.toArray(),
     db.careEvents.toArray(),
@@ -194,6 +391,7 @@ export async function enableCloudFamily(settings: FamilySettings): Promise<{ ok:
   ]);
 
   const now = new Date().toISOString();
+  await db.syncQueue.clear();
   await db.syncQueue.bulkAdd([
     ...babies.map((b) => ({ table: "babies" as const, recordId: b.id, action: "upsert" as const, payload: b as unknown as Record<string, unknown>, createdAt: now })),
     ...events.map((e) => ({ table: "care_events" as const, recordId: e.id, action: "upsert" as const, payload: e as unknown as Record<string, unknown>, createdAt: now })),
@@ -203,9 +401,9 @@ export async function enableCloudFamily(settings: FamilySettings): Promise<{ ok:
     ...teeth.map((t) => ({ table: "teeth" as const, recordId: t.id, action: "upsert" as const, payload: t as unknown as Record<string, unknown>, createdAt: now })),
   ]);
 
-  const status = await flushSyncQueue();
-  if (status === "error") {
-    return { ok: false, error: "Семья создана, но не удалось выгрузить часть данных. Проверьте 002_phase2_health_and_family_rpc.sql." };
+  const res = await flushSyncQueue();
+  if (res.status === "error") {
+    return { ok: false, error: res.error || "Не удалось выгрузить данные в облако" };
   }
   return { ok: true };
 }
@@ -229,18 +427,8 @@ export async function joinCloudFamily(input: {
   }
 
   const joined = data as { family_id: string; family_name: string; invite_code: string };
-
-  // Подтягиваем все данные семьи из Supabase
-  const [babiesRes, eventsRes, remRes, measRes, vacRes, teethRes] = await Promise.all([
-    supabase.from("babies").select("*").eq("family_id", joined.family_id),
-    supabase.from("care_events").select("*").eq("family_id", joined.family_id).is("deleted_at", null),
-    supabase.from("reminders").select("*").eq("family_id", joined.family_id),
-    supabase.from("measurements").select("*").eq("family_id", joined.family_id),
-    supabase.from("vaccinations").select("*").eq("family_id", joined.family_id),
-    supabase.from("teeth").select("*").eq("family_id", joined.family_id),
-  ]);
-
   const currentSettings = await db.settings.get("current");
+
   const nextSettings: FamilySettings = {
     id: "current",
     familyId: joined.family_id,
@@ -253,111 +441,43 @@ export async function joinCloudFamily(input: {
     pushEnabled: currentSettings?.pushEnabled ?? false,
   };
 
+  // Полностью очищаем временные локальные записи и очередь старой семьи перед загрузкой реальной
   await db.transaction(
     "rw",
-    [db.settings, db.babies, db.careEvents, db.reminders, db.measurements, db.vaccinations, db.teeth],
+    [db.settings, db.syncQueue, db.babies, db.careEvents, db.reminders, db.measurements, db.vaccinations, db.teeth],
     async () => {
+      await db.syncQueue.clear();
+      await db.babies.clear();
+      await db.careEvents.clear();
+      await db.reminders.clear();
+      await db.measurements.clear();
+      await db.vaccinations.clear();
+      await db.teeth.clear();
       await db.settings.put(nextSettings);
-
-      if (babiesRes.data && babiesRes.data.length > 0) {
-        await db.babies.clear();
-        const mappedBabies: BabyProfile[] = babiesRes.data.map((b) => ({
-          id: b.id,
-          familyId: b.family_id,
-          name: b.name,
-          gender: b.gender,
-          birthDate: b.birth_date,
-          birthWeightG: b.birth_weight_g ?? undefined,
-          birthHeightCm: b.birth_height_cm ? Number(b.birth_height_cm) : undefined,
-          createdAt: b.created_at,
-          updatedAt: b.updated_at,
-        }));
-        await db.babies.bulkPut(mappedBabies);
-      }
-
-      if (eventsRes.data) {
-        await db.careEvents.bulkPut(
-          (eventsRes.data as RemoteCareEventRow[]).map(fromRemoteEvent)
-        );
-      }
-
-      if (remRes.data) {
-        const mappedRem: ReminderItem[] = remRes.data.map((r) => ({
-          id: r.id,
-          familyId: r.family_id,
-          babyId: r.baby_id,
-          type: r.type,
-          title: r.title,
-          intervalMinutes: r.interval_minutes,
-          dailyTime: r.daily_time,
-          enabled: r.enabled,
-          notifyPush: r.notify_push,
-          notifyTelegram: r.notify_telegram,
-          updatedAt: r.updated_at,
-        }));
-        await db.reminders.bulkPut(mappedRem);
-      }
-
-      if (measRes.data) {
-        const mappedMeas: Measurement[] = measRes.data.map((m) => ({
-          id: m.id,
-          familyId: m.family_id,
-          babyId: m.baby_id,
-          measuredAt: m.measured_at,
-          weightG: m.weight_g,
-          heightCm: m.height_cm ? Number(m.height_cm) : null,
-          headCm: m.head_cm ? Number(m.head_cm) : null,
-          notes: m.notes ?? undefined,
-          updatedAt: m.updated_at ?? m.created_at,
-        }));
-        await db.measurements.bulkPut(mappedMeas);
-      }
-
-      if (vacRes.data) {
-        const mappedVac: VaccinationRecord[] = vacRes.data.map((v) => ({
-          id: v.id,
-          familyId: v.family_id,
-          babyId: v.baby_id,
-          vaccineCode: v.vaccine_code,
-          title: v.title,
-          recommendedAgeLabel: v.recommended_age_label,
-          recommendedMonth: v.recommended_month,
-          status: v.status,
-          administeredAt: v.administered_at,
-          brand: v.brand ?? undefined,
-          notes: v.notes ?? undefined,
-          updatedAt: v.updated_at,
-        }));
-        await db.vaccinations.bulkPut(mappedVac);
-      }
-
-      if (teethRes.data) {
-        const mappedTeeth: ToothRecord[] = teethRes.data.map((t) => ({
-          id: t.id,
-          familyId: t.family_id,
-          babyId: t.baby_id,
-          toothCode: t.tooth_code,
-          eruptedAt: t.erupted_at,
-          notes: t.notes ?? undefined,
-          updatedAt: t.updated_at,
-        }));
-        await db.teeth.bulkPut(mappedTeeth);
-      }
     }
   );
+
+  const pullRes = await pullFamilyData(joined.family_id);
+  if (pullRes.status === "error") {
+    return { ok: false, error: pullRes.error };
+  }
 
   return { ok: true };
 }
 
 export function subscribeFamilyRealtime(
   familyId: string,
+  accessToken: string,
   onSyncChange?: (status: SyncStatus) => void
 ): () => void {
   const supabase = getSupabaseClient();
   if (!supabase) return () => {};
 
+  // Передаём актуальный JWT авторизованного пользователя в Realtime-сокет
+  supabase.realtime.setAuth(accessToken);
+
   const channel = supabase
-    .channel(`family:${familyId}`)
+    .channel(`family:${familyId}:${Date.now()}`)
     .on(
       "postgres_changes",
       {
@@ -377,9 +497,52 @@ export function subscribeFamilyRealtime(
         }
       }
     )
-    .subscribe();
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "measurements",
+        filter: `family_id=eq.${familyId}`,
+      },
+      async () => {
+        await pullFamilyData(familyId);
+        onSyncChange?.("synced");
+      }
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "vaccinations",
+        filter: `family_id=eq.${familyId}`,
+      },
+      async () => {
+        await pullFamilyData(familyId);
+        onSyncChange?.("synced");
+      }
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "teeth",
+        filter: `family_id=eq.${familyId}`,
+      },
+      async () => {
+        await pullFamilyData(familyId);
+        onSyncChange?.("synced");
+      }
+    )
+    .subscribe((status) => {
+      if (status === "SUBSCRIBED") {
+        void pullFamilyData(familyId).then((r) => onSyncChange?.(r.status));
+      }
+    });
 
   return () => {
-    supabase.removeChannel(channel);
+    void supabase.removeChannel(channel);
   };
 }

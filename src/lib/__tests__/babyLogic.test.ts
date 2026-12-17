@@ -8,6 +8,7 @@ import {
 } from "@/lib/stats/statsCalculator";
 import { estimateWhoPercentileLabel, getWhoCurve } from "@/lib/health/whoStandards";
 import { BABY_TEETH_CATALOG, DEFAULT_VACCINE_SCHEDULE } from "@/lib/health/healthCatalog";
+import { shouldDiscardStaleQueueItem } from "@/lib/sync/syncEngine";
 import type { CareEvent } from "@/types/baby";
 
 describe("ageCalculator & developmentData", () => {
@@ -135,5 +136,11 @@ describe("WHO growth standards & health catalog", () => {
   it("has complete 20 baby teeth and default vaccine schedule", () => {
     expect(BABY_TEETH_CATALOG).toHaveLength(20);
     expect(DEFAULT_VACCINE_SCHEDULE.length).toBeGreaterThanOrEqual(10);
+  });
+
+  it("discards stale sync queue items belonging to a different familyId", () => {
+    expect(shouldDiscardStaleQueueItem("old-family", "new-family")).toBe(true);
+    expect(shouldDiscardStaleQueueItem("same-family", "same-family")).toBe(false);
+    expect(shouldDiscardStaleQueueItem(undefined, "new-family")).toBe(false);
   });
 });

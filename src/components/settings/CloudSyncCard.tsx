@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Cloud, LogIn, LogOut, UserPlus } from "lucide-react";
+import { Cloud, LogIn, LogOut, RefreshCw, UserPlus } from "lucide-react";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { enableCloudFamily, joinCloudFamily } from "@/lib/sync/syncEngine";
+import { useApp } from "@/components/providers/AppProvider";
 import type { FamilySettings } from "@/types/baby";
 
 interface CloudSyncCardProps {
@@ -11,6 +12,7 @@ interface CloudSyncCardProps {
 }
 
 export function CloudSyncCard({ settings }: CloudSyncCardProps) {
+  const { syncNow, syncStatus, lastSyncError } = useApp();
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -73,6 +75,9 @@ export function CloudSyncCard({ settings }: CloudSyncCardProps) {
     setStatusMsg(null);
     try {
       const res = await enableCloudFamily(settings);
+      if (res.ok) {
+        await syncNow();
+      }
       setStatusMsg(
         res.ok
           ? `Облако включено! Передайте код ${settings.inviteCode} второму родителю.`
@@ -94,6 +99,9 @@ export function CloudSyncCard({ settings }: CloudSyncCardProps) {
         role: settings.parentRole,
         displayName: settings.parentName,
       });
+      if (res.ok) {
+        await syncNow();
+      }
       setStatusMsg(
         res.ok
           ? "Вы присоединились к семье! Данные малыша синхронизированы."
@@ -186,6 +194,16 @@ export function CloudSyncCard({ settings }: CloudSyncCardProps) {
             Выгрузить и включить облако для семьи ({settings.inviteCode})
           </button>
 
+          <button
+            type="button"
+            disabled={busy || syncStatus === "syncing"}
+            onClick={() => void syncNow()}
+            className="w-full py-2.5 rounded-xl text-xs font-semibold soft-surface flex items-center justify-center gap-1.5 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === "syncing" ? "animate-spin" : ""}`} />
+            {syncStatus === "syncing" ? "Синхронизация..." : "Синхронизировать сейчас"}
+          </button>
+
           <form onSubmit={handleJoinFamily} className="flex gap-2">
             <input
               type="text"
@@ -206,9 +224,9 @@ export function CloudSyncCard({ settings }: CloudSyncCardProps) {
         </div>
       )}
 
-      {statusMsg && (
+      {(statusMsg || lastSyncError) && (
         <p className="text-xs px-3 py-2 rounded-xl soft-surface" style={{ color: "var(--text-secondary)" }}>
-          {statusMsg}
+          {statusMsg || `Ошибка синхронизации: ${lastSyncError}`}
         </p>
       )}
     </div>

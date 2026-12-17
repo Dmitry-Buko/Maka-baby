@@ -11,6 +11,7 @@ import {
   Milk,
   Moon,
   Plus,
+  RefreshCw,
   Sparkles,
   Square,
   Sun,
@@ -38,7 +39,7 @@ import { ExtraEventSheet } from "@/components/trackers/ExtraEventSheet";
 import { WhiteNoiseButton } from "@/components/today/WhiteNoiseButton";
 
 export default function TodayPage() {
-  const { baby, settings, events, theme, toggleTheme, nowTick } = useApp();
+  const { baby, settings, events, theme, toggleTheme, syncStatus, syncNow, nowTick } = useApp();
   const [openSheet, setOpenSheet] = useState<"feeding" | "diaper" | "sleep" | "extra" | null>(null);
 
   if (!baby || !settings) return null;
@@ -82,6 +83,25 @@ export default function TodayPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void syncNow()}
+            aria-label="Синхронизировать"
+            title="Синхронизировать с телефоном второго родителя"
+            className="p-2.5 rounded-xl soft-surface transition-transform active:scale-95"
+          >
+            <RefreshCw
+              className={`w-4 h-4 ${syncStatus === "syncing" ? "animate-spin" : ""}`}
+              style={{
+                color:
+                  syncStatus === "synced"
+                    ? "var(--accent-diaper)"
+                    : syncStatus === "error"
+                    ? "var(--accent-primary)"
+                    : "var(--text-secondary)",
+              }}
+            />
+          </button>
           <WhiteNoiseButton />
           <Link
             href="/reminders"
