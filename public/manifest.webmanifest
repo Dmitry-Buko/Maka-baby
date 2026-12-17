@@ -1,0 +1,25 @@
+{
+  "name": "Maka Baby — Помощник родителя",
+  "short_name": "Maka Baby",
+  "description": "Ежедневный помощник для мамы и папы: кормления, подгузники, сон, развитие малыша по дням и умные напоминания.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FAF7F2",
+  "theme_color": "#FAF7F2",
+  "lang": "ru",
+  "icons": [
+    {
+      "src": "/icons/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

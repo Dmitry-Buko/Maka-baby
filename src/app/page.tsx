@@ -1,0 +1,433 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import {
+  Baby,
+  ChevronRight,
+  Droplets,
+  Heart,
+  Milk,
+  Moon,
+  Plus,
+  Sparkles,
+  Square,
+  Sun,
+} from "lucide-react";
+import { useApp } from "@/components/providers/AppProvider";
+import { calculateBabyAge, formatDurationMinutes } from "@/lib/guides/ageCalculator";
+import { getDevelopmentGuideForDay } from "@/lib/guides/developmentData";
+import {
+  computeDailySummary,
+  getEventDurationMinutes,
+  getLastBreastSide,
+  getMinutesSinceLastWake,
+} from "@/lib/stats/statsCalculator";
+import { stopActiveEvent } from "@/lib/db/actions";
+import {
+  formatClockTime,
+  formatEventSubtitle,
+  formatEventTitle,
+  formatRelativeTime,
+} from "@/lib/formatters/eventFormatter";
+import { FeedingSheet } from "@/components/trackers/FeedingSheet";
+import { DiaperSheet } from "@/components/trackers/DiaperSheet";
+import { SleepSheet } from "@/components/trackers/SleepSheet";
+import { ExtraEventSheet } from "@/components/trackers/ExtraEventSheet";
+import { WhiteNoiseButton } from "@/components/today/WhiteNoiseButton";
+
+export default function TodayPage() {
+  const { baby, settings, events, theme, toggleTheme, nowTick } = useApp();
+  const [openSheet, setOpenSheet] = useState<"feeding" | "diaper" | "sleep" | "extra" | null>(null);
+
+  if (!baby || !settings) return null;
+
+  const age = calculateBabyAge(baby.birthDate, nowTick);
+  const guide = getDevelopmentGuideForDay(age.totalDays);
+  const todaySummary = computeDailySummary(events, nowTick, nowTick);
+  const activeEvents = events.filter((e) => e.isActive && !e.endedAt);
+  const lastBreast = getLastBreastSide(events);
+  const wakeInfo = getMinutesSinceLastWake(events, nowTick);
+
+  const lastFeeding = events.find((e) => e.type === "feeding");
+  const lastDiaper = events.find((e) => e.type === "diaper");
+  const recentEvents = events.slice(0, 5);
+
+  const wakeProgress =
+    wakeInfo.minutesAwake !== null
+      ? Math.min(100, Math.round((wakeInfo.minutesAwake / age.wakeWindowMaxMinutes) * 100))
+      : 0;
+
+  return (
+    <div className="space-y-5">
+      {/* Header */}
+      <header className="flex items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight">{baby.name}</h1>
+            <span
+              className="text-xs font-semibold px-2.5 py-0.5 rounded-full"
+              style={{
+                backgroundColor: "var(--accent-primary-soft)",
+                color: "var(--accent-primary)",
+              }}
+            >
+              {age.shortLabel}
+            </span>
+          </div>
+          <p className="text-sm mt-0.5" style={{ color: "var(--text-secondary)" }}>
+            {age.label}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <WhiteNoiseButton />
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label="Переключить ночной режим"
+            className="md:hidden p-2.5 rounded-xl soft-surface transition-transform active:scale-95"
+            title={theme === "night" ? "Дневной режим" : "Ночной режим (3 часа ночи)"}
+          >
+            {theme === "night" ? (
+              <Sun className="w-4 h-4" style={{ color: "var(--accent-primary)" }} />
+            ) : (
+              <Moon className="w-4 h-4" style={{ color: "var(--accent-sleep)" }} />
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* Active Timers Banner */}
+      {activeEvents.length > 0 && (
+        <section className="space-y-2.5">
+          {activeEvents.map((ev) => {
+            const mins = getEventDurationMinutes(ev, nowTick);
+            const isSleep = ev.type === "sleep";
+            const accent = isSleep ? "var(--accent-sleep)" : "var(--accent-feeding)";
+            return (
+              <div
+                key={ev.id}
+                className="rounded-3xl p-4 text-white flex items-center justify-between gap-3"
+                style={{ backgroundColor: accent }}
+              >
+                <div>
+                  <div className="text-xs uppercase tracking-wider opacity-85 font-semibold">
+                    Идёт сейчас • с {formatClockTime(ev.startedAt)}
+                  </div>
+                  <div className="text-lg font-bold mt-0.5">
+                    {formatEventTitle(ev)} — {formatDurationMinutes(mins)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => stopActiveEvent(ev.id)}
+                  className="px-4 py-2.5 rounded-2xl bg-white/20 hover:bg-white/30 backdrop-blur-sm text-sm font-semibold flex items-center gap-1.5 transition-transform active:scale-95"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  Завершить
+                </button>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
+      {/* Quick Action Dock (1-2 taps, thumb friendly) */}
+      <section aria-label="Быстрые действия">
+        <div className="grid grid-cols-4 gap-2.5">
+          <button
+            type="button"
+            onClick={() => setOpenSheet("feeding")}
+            className="card-surface rounded-2xl py-3.5 px-2 flex flex-col items-center gap-2 transition-transform active:scale-95"
+          >
+            <div
+              className="w-11 h-11 rounded-2xl flex items-center justify-center"
+              style={{
+                backgroundColor: "var(--accent-feeding-soft)",
+                color: "var(--accent-feeding)",
+              }}
+            >
+              <Milk className="w-5 h-5" />
+            </div>
+            <span className="text-xs font-semibold">Кормить</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setOpenSheet("diaper")}
+            className="card-surface rounded-2xl py-3.5 px-2 flex flex-col items-center gap-2 transition-transform active:scale-95"
+          >
+            <div
+              className="w-11 h-11 rounded-2xl flex items-center justify-center"
+              style={{
+                backgroundColor: "var(--accent-diaper-soft)",
+                color: "var(--accent-diaper)",
+              }}
+            >
+              <Droplets className="w-5 h-5" />
+            </div>
+            <span className="text-xs font-semibold">Подгузник</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setOpenSheet("sleep")}
+            className="card-surface rounded-2xl py-3.5 px-2 flex flex-col items-center gap-2 transition-transform active:scale-95"
+          >
+            <div
+              className="w-11 h-11 rounded-2xl flex items-center justify-center"
+              style={{
+                backgroundColor: "var(--accent-sleep-soft)",
+                color: "var(--accent-sleep)",
+              }}
+            >
+              <Moon className="w-5 h-5" />
+            </div>
+            <span className="text-xs font-semibold">Сон</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setOpenSheet("extra")}
+            className="card-surface rounded-2xl py-3.5 px-2 flex flex-col items-center gap-2 transition-transform active:scale-95"
+          >
+            <div
+              className="w-11 h-11 rounded-2xl flex items-center justify-center"
+              style={{
+                backgroundColor: "var(--accent-extra-soft)",
+                color: "var(--accent-extra)",
+              }}
+            >
+              <Plus className="w-5 h-5" />
+            </div>
+            <span className="text-xs font-semibold">Ещё</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Live Status Strip: Last Feeding, Diaper & Wake Window */}
+      <section className="grid grid-cols-3 gap-2.5">
+        <div className="card-surface rounded-2xl p-3">
+          <div className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+            Кормление
+          </div>
+          <div className="text-sm font-bold mt-1">
+            {lastFeeding ? formatClockTime(lastFeeding.startedAt) : "—"}
+          </div>
+          <div className="text-[11px] mt-0.5 truncate" style={{ color: "var(--text-secondary)" }}>
+            {lastFeeding ? formatRelativeTime(lastFeeding.startedAt) : "Пока нет"}
+          </div>
+        </div>
+
+        <div className="card-surface rounded-2xl p-3">
+          <div className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+            Подгузник
+          </div>
+          <div className="text-sm font-bold mt-1">
+            {lastDiaper ? formatClockTime(lastDiaper.startedAt) : "—"}
+          </div>
+          <div className="text-[11px] mt-0.5 truncate" style={{ color: "var(--text-secondary)" }}>
+            Сегодня: {todaySummary.diapersCount} шт
+          </div>
+        </div>
+
+        <div className="card-surface rounded-2xl p-3">
+          <div className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+            Бодрствует
+          </div>
+          <div className="text-sm font-bold mt-1">
+            {wakeInfo.isSleeping
+              ? "Спит"
+              : wakeInfo.minutesAwake !== null
+              ? formatDurationMinutes(wakeInfo.minutesAwake)
+              : "—"}
+          </div>
+          <div className="text-[11px] mt-0.5 truncate" style={{ color: "var(--text-secondary)" }}>
+            Норма {age.wakeWindowMinMinutes}–{age.wakeWindowMaxMinutes}м
+          </div>
+          {!wakeInfo.isSleeping && wakeInfo.minutesAwake !== null && (
+            <div className="h-1.5 w-full rounded-full soft-surface mt-1.5 overflow-hidden">
+              <div
+                className="h-full rounded-full transition-all"
+                style={{
+                  width: `${wakeProgress}%`,
+                  backgroundColor:
+                    wakeProgress >= 90 ? "var(--accent-primary)" : "var(--accent-sleep)",
+                }}
+              />
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Today's Development Card ("Что происходит с малышом сегодня") */}
+      <section className="card-surface rounded-3xl p-5 space-y-4">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2">
+              <span
+                className="text-xs font-semibold uppercase tracking-wider"
+                style={{ color: "var(--accent-primary)" }}
+              >
+                {guide.stageTitle}
+              </span>
+              {guide.isGrowthSpurt && (
+                <span
+                  className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
+                  style={{
+                    backgroundColor: "var(--accent-sleep-soft)",
+                    color: "var(--accent-sleep)",
+                  }}
+                >
+                  Скачок роста
+                </span>
+              )}
+            </div>
+            <h2 className="text-lg font-bold mt-1 leading-snug">{guide.headline}</h2>
+          </div>
+          <Baby className="w-6 h-6 shrink-0" style={{ color: "var(--accent-primary)" }} />
+        </div>
+
+        <ul className="space-y-2 text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+          {guide.whatHappens.map((point, idx) => (
+            <li key={idx} className="flex gap-2">
+              <span style={{ color: "var(--accent-primary)" }}>•</span>
+              <span>{point}</span>
+            </li>
+          ))}
+        </ul>
+
+        {/* Gentle Age Norms */}
+        <div className="grid grid-cols-2 gap-2 pt-1">
+          <div className="soft-surface rounded-2xl p-3">
+            <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+              Кормления (ориентир)
+            </div>
+            <div className="text-xs font-semibold mt-0.5">{guide.norms.feedingsPerDay}</div>
+          </div>
+          <div className="soft-surface rounded-2xl p-3">
+            <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+              Мокрые подгузники
+            </div>
+            <div className="text-xs font-semibold mt-0.5">{guide.norms.wetDiapersPerDay}</div>
+          </div>
+          <div className="soft-surface rounded-2xl p-3">
+            <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+              Сон за сутки
+            </div>
+            <div className="text-xs font-semibold mt-0.5">{guide.norms.sleepPerDay}</div>
+          </div>
+          <div className="soft-surface rounded-2xl p-3">
+            <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+              Окно бодрствования
+            </div>
+            <div className="text-xs font-semibold mt-0.5">{guide.norms.wakeWindow}</div>
+          </div>
+        </div>
+
+        {/* Activity of the Day */}
+        <div
+          className="rounded-2xl p-3.5"
+          style={{ backgroundColor: "var(--accent-diaper-soft)" }}
+        >
+          <div
+            className="text-xs font-bold flex items-center gap-1.5 mb-1"
+            style={{ color: "var(--accent-diaper)" }}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            Идея дня: {guide.activityOfTheDay.title}
+          </div>
+          <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+            {guide.activityOfTheDay.description}
+          </p>
+        </div>
+
+        {/* Mom Care Tip */}
+        <div
+          className="rounded-2xl p-3.5"
+          style={{ backgroundColor: "var(--accent-primary-soft)" }}
+        >
+          <div
+            className="text-xs font-bold flex items-center gap-1.5 mb-1"
+            style={{ color: "var(--accent-primary)" }}
+          >
+            <Heart className="w-3.5 h-3.5" />
+            Забота о маме
+          </div>
+          <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+            {guide.momCareTip}
+          </p>
+        </div>
+      </section>
+
+      {/* Recent Events */}
+      <section className="card-surface rounded-3xl p-5">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-base font-bold">Последние записи</h3>
+          <Link
+            href="/timeline"
+            className="text-xs font-semibold flex items-center gap-0.5"
+            style={{ color: "var(--accent-primary)" }}
+          >
+            Вся лента
+            <ChevronRight className="w-4 h-4" />
+          </Link>
+        </div>
+
+        {recentEvents.length === 0 ? (
+          <p className="text-sm py-4 text-center" style={{ color: "var(--text-muted)" }}>
+            Записей пока нет. Нажмите на любую кнопку выше, чтобы отметить кормление, подгузник или сон.
+          </p>
+        ) : (
+          <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
+            {recentEvents.map((ev) => (
+              <div key={ev.id} className="py-2.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold truncate">{formatEventTitle(ev)}</div>
+                  <div className="text-xs truncate" style={{ color: "var(--text-secondary)" }}>
+                    {formatEventSubtitle(ev, nowTick) || "Без заметок"}
+                  </div>
+                </div>
+                <div className="text-xs font-semibold shrink-0" style={{ color: "var(--text-muted)" }}>
+                  {formatClockTime(ev.startedAt)}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Bottom Sheets */}
+      <FeedingSheet
+        open={openSheet === "feeding"}
+        onClose={() => setOpenSheet(null)}
+        babyId={baby.id}
+        familyId={baby.familyId}
+        authorName={settings.parentName}
+        lastBreastSide={lastBreast.side}
+      />
+      <DiaperSheet
+        open={openSheet === "diaper"}
+        onClose={() => setOpenSheet(null)}
+        babyId={baby.id}
+        familyId={baby.familyId}
+        authorName={settings.parentName}
+      />
+      <SleepSheet
+        open={openSheet === "sleep"}
+        onClose={() => setOpenSheet(null)}
+        babyId={baby.id}
+        familyId={baby.familyId}
+        authorName={settings.parentName}
+      />
+      <ExtraEventSheet
+        open={openSheet === "extra"}
+        onClose={() => setOpenSheet(null)}
+        babyId={baby.id}
+        familyId={baby.familyId}
+        authorName={settings.parentName}
+      />
+    </div>
+  );
+}

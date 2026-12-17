@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+:root {
+  /* Дневная мягкая пастельная палитра */
+  --bg-page: #faf7f2;
+  --bg-surface: #ffffff;
+  --bg-surface-soft: #f4eee6;
+  --bg-elevated: #ffffff;
+  --border-subtle: #ebe2d6;
+  --text-primary: #2f2621;
+  --text-secondary: #6e5f55;
+  --text-muted: #9b8c82;
+
+  --accent-primary: #d97b59;
+  --accent-primary-soft: #fcece5;
+  --accent-feeding: #d97b59;
+  --accent-feeding-soft: #fdece4;
+  --accent-diaper: #5b9a8b;
+  --accent-diaper-soft: #e6f4f0;
+  --accent-sleep: #6d7eb8;
+  --accent-sleep-soft: #eaeeFA;
+  --accent-extra: #b5835a;
+  --accent-extra-soft: #f6ede4;
+
+  --shadow-card: 0 2px 12px rgba(74, 59, 50, 0.05);
+  --shadow-float: 0 8px 28px rgba(74, 59, 50, 0.12);
+}
+
+[data-theme="night"] {
+  /* Тёплый ночной режим («3 часа ночи» — без синего света) */
+  --bg-page: #120f0d;
+  --bg-surface: #1d1815;
+  --bg-surface-soft: #27201c;
+  --bg-elevated: #241e1a;
+  --border-subtle: #352b25;
+  --text-primary: #efe2d4;
+  --text-secondary: #bfa995;
+  --text-muted: #8a7766;
+
+  --accent-primary: #e09166;
+  --accent-primary-soft: #36231a;
+  --accent-feeding: #e09166;
+  --accent-feeding-soft: #36231a;
+  --accent-diaper: #74b3a3;
+  --accent-diaper-soft: #1d2f2b;
+  --accent-sleep: #8f9fd6;
+  --accent-sleep-soft: #22273a;
+  --accent-extra: #cca078;
+  --accent-extra-soft: #31261d;
+
+  --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.35);
+  --shadow-float: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  min-height: 100dvh;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+.card-surface {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+.soft-surface {
+  background-color: var(--bg-surface-soft);
+}
+
+.safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.safe-top {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
