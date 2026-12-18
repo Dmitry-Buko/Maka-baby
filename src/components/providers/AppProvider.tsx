@@ -3,7 +3,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db/dexie";
-import { toggleThemeSetting } from "@/lib/db/actions";
+import { setActiveBabyId, toggleThemeSetting } from "@/lib/db/actions";
+import { isNightScheduleActive } from "@/lib/theme/nightSchedule";
+import { WhiteNoiseProvider } from "@/components/providers/WhiteNoiseProvider";
 import {
   subscribeFamilyRealtime,
   syncFamilyFull,
@@ -15,20 +17,26 @@ import type {
   CareEvent,
   FamilySettings,
   Measurement,
+  MilestoneRecord,
   ReminderItem,
+  SolidFoodRecord,
   ToothRecord,
   VaccinationRecord,
 } from "@/types/baby";
 
 interface AppContextValue {
   isReady: boolean;
+  babies: BabyProfile[];
   baby: BabyProfile | null;
+  switchBaby: (babyId: string) => Promise<void>;
   settings: FamilySettings | null;
   events: CareEvent[];
   reminders: ReminderItem[];
   measurements: Measurement[];
   vaccinations: VaccinationRecord[];
   teeth: ToothRecord[];
+  solidFoods: SolidFoodRecord[];
+  milestones: MilestoneRecord[];
   syncStatus: SyncStatus;
   lastSyncError: string | null;
   syncNow: () => Promise<void>;
@@ -46,6 +54,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [lastSyncError, setLastSyncError] = useState<string | null>(null);
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState<Date>(() => new Date());
+  const [manualOverride, setManualOverride] = useState<{
+    period: "day" | "night";
+    theme: "day" | "night";
+  } | null>(null);
 
   const babies = useLiveQuery(() => db.babies.toArray(), [], undefined);
   const settings = useLiveQuery(
@@ -71,10 +83,70 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
   const vaccinations = useLiveQuery(() => db.vaccinations.toArray(), [], []);
   const teeth = useLiveQuery(() => db.teeth.toArray(), [], []);
+  const solidFoods = useLiveQuery(
+    () => db.solidFoods.orderBy("triedAt").reverse().toArray(),
+    [],
+    []
+  );
+  const milestones = useLiveQuery(() => db.milestones.toArray(), [], []);
 
   const isReady = babies !== undefined && settings !== undefined;
-  const baby = babies && babies.length > 0 ? babies[0] : null;
-  const theme: "day" | "night" = settings?.theme ?? "day";
+  const allBabies = useMemo(() => babies ?? [], [babies]);
+  const baby = useMemo(() => {
+    if (allBabies.length === 0) return null;
+    if (settings?.activeBabyId) {
+      const found = allBabies.find((b) => b.id === settings.activeBabyId);
+      if (found) return found;
+    }
+    return allBabies[0];
+  }, [allBabies, settings?.activeBabyId]);
+
+  const activeBabyId = baby?.id;
+  const filteredEvents = useMemo(
+    () => (activeBabyId ? (events ?? []).filter((e) => e.babyId === activeBabyId) : []),
+    [events, activeBabyId]
+  );
+  const filteredReminders = useMemo(
+    () => (activeBabyId ? (reminders ?? []).filter((r) => r.babyId === activeBabyId) : []),
+    [reminders, activeBabyId]
+  );
+  const filteredMeasurements = useMemo(
+    () => (activeBabyId ? (measurements ?? []).filter((m) => m.babyId === activeBabyId) : []),
+    [measurements, activeBabyId]
+  );
+  const filteredVaccinations = useMemo(
+    () => (activeBabyId ? (vaccinations ?? []).filter((v) => v.babyId === activeBabyId) : []),
+    [vaccinations, activeBabyId]
+  );
+  const filteredTeeth = useMemo(
+    () => (activeBabyId ? (teeth ?? []).filter((t) => t.babyId === activeBabyId) : []),
+    [teeth, activeBabyId]
+  );
+  const filteredSolidFoods = useMemo(
+    () => (activeBabyId ? (solidFoods ?? []).filter((s) => s.babyId === activeBabyId) : []),
+    [solidFoods, activeBabyId]
+  );
+  const filteredMilestones = useMemo(
+    () => (activeBabyId ? (milestones ?? []).filter((m) => m.babyId === activeBabyId) : []),
+    [milestones, activeBabyId]
+  );
+
+  const switchBaby = useCallback(async (babyId: string) => {
+    await setActiveBabyId(babyId);
+  }, []);
+  const autoNightEnabled = Boolean(settings?.autoNightMode);
+  const scheduledPeriod: "day" | "night" = isNightScheduleActive(
+    nowTick,
+    settings?.nightStartHour ?? 22,
+    settings?.nightEndHour ?? 7
+  )
+    ? "night"
+    : "day";
+  const theme: "day" | "night" = autoNightEnabled
+    ? manualOverride && manualOverride.period === scheduledPeriod
+      ? manualOverride.theme
+      : scheduledPeriod
+    : settings?.theme ?? "day";
 
   // Обновляем тик раз в 15 секунд для плавного обновления таймеров и "сколько прошло"
   useEffect(() => {
@@ -172,20 +244,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [familyId, authToken, syncNow]);
 
-  const toggleTheme = async () => {
+  const toggleTheme = useCallback(async () => {
+    if (autoNightEnabled) {
+      const next: "day" | "night" = theme === "night" ? "day" : "night";
+      setManualOverride({ period: scheduledPeriod, theme: next });
+      return;
+    }
     await toggleThemeSetting();
-  };
+  }, [autoNightEnabled, scheduledPeriod, theme]);
 
   const value = useMemo<AppContextValue>(
     () => ({
       isReady,
+      babies: allBabies,
       baby,
+      switchBaby,
       settings: settings ?? null,
-      events: events ?? [],
-      reminders: reminders ?? [],
-      measurements: measurements ?? [],
-      vaccinations: vaccinations ?? [],
-      teeth: teeth ?? [],
+      events: filteredEvents,
+      reminders: filteredReminders,
+      measurements: filteredMeasurements,
+      vaccinations: filteredVaccinations,
+      teeth: filteredTeeth,
+      solidFoods: filteredSolidFoods,
+      milestones: filteredMilestones,
       syncStatus,
       lastSyncError,
       syncNow,
@@ -195,22 +276,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       isReady,
+      allBabies,
       baby,
+      switchBaby,
       settings,
-      events,
-      reminders,
-      measurements,
-      vaccinations,
-      teeth,
+      filteredEvents,
+      filteredReminders,
+      filteredMeasurements,
+      filteredVaccinations,
+      filteredTeeth,
+      filteredSolidFoods,
+      filteredMilestones,
       syncStatus,
       lastSyncError,
       syncNow,
       theme,
+      toggleTheme,
       nowTick,
     ]
   );
 
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+  return (
+    <AppContext.Provider value={value}>
+      <WhiteNoiseProvider>{children}</WhiteNoiseProvider>
+    </AppContext.Provider>
+  );
 }
 
 export function useApp(): AppContextValue {

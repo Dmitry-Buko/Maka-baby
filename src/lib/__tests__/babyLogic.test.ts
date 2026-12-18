@@ -9,6 +9,10 @@ import {
 import { estimateWhoPercentileLabel, getWhoCurve } from "@/lib/health/whoStandards";
 import { BABY_TEETH_CATALOG, DEFAULT_VACCINE_SCHEDULE } from "@/lib/health/healthCatalog";
 import { shouldDiscardStaleQueueItem } from "@/lib/sync/syncEngine";
+import { isReminderDue } from "@/lib/reminders/dueEvaluator";
+import { fromDateTimeLocalValue, toDateTimeLocalValue } from "@/lib/formatters/datetimeLocal";
+import { predictNextFeeding, predictNextSleep } from "@/lib/stats/predictions";
+import { isNightScheduleActive } from "@/lib/theme/nightSchedule";
 import type { CareEvent } from "@/types/baby";
 
 describe("ageCalculator & developmentData", () => {
@@ -142,5 +146,129 @@ describe("WHO growth standards & health catalog", () => {
     expect(shouldDiscardStaleQueueItem("old-family", "new-family")).toBe(true);
     expect(shouldDiscardStaleQueueItem("same-family", "same-family")).toBe(false);
     expect(shouldDiscardStaleQueueItem(undefined, "new-family")).toBe(false);
+  });
+
+  it("evaluates daily-time and interval reminders accurately", () => {
+    // 09:35 Europe/Moscow = 06:35 UTC
+    const now = new Date("2026-12-18T06:35:00.000Z");
+    expect(
+      isReminderDue({
+        reminder: { type: "vitamin", intervalMinutes: null, dailyTime: "09:30", lastSentAt: null },
+        now,
+        lastEventAtIso: null,
+        timeZone: "Europe/Moscow",
+      })
+    ).toBe(true);
+
+    // Already sent today -> should not fire again
+    expect(
+      isReminderDue({
+        reminder: {
+          type: "vitamin",
+          intervalMinutes: null,
+          dailyTime: "09:30",
+          lastSentAt: "2026-12-18T06:31:00.000Z",
+        },
+        now,
+        lastEventAtIso: null,
+        timeZone: "Europe/Moscow",
+      })
+    ).toBe(false);
+
+    // Interval 180 min: last feeding 200 min ago -> due
+    expect(
+      isReminderDue({
+        reminder: { type: "feeding", intervalMinutes: 180, dailyTime: null, lastSentAt: null },
+        now,
+        lastEventAtIso: new Date(now.getTime() - 200 * 60 * 1000).toISOString(),
+      })
+    ).toBe(true);
+
+    // Interval 180 min: last feeding 60 min ago -> not due
+    expect(
+      isReminderDue({
+        reminder: { type: "feeding", intervalMinutes: 180, dailyTime: null, lastSentAt: null },
+        now,
+        lastEventAtIso: new Date(now.getTime() - 60 * 60 * 1000).toISOString(),
+      })
+    ).toBe(false);
+  });
+
+  it("round-trips datetime-local formatting cleanly", () => {
+    const sample = new Date(2026, 11, 18, 14, 30, 0, 0);
+    const formatted = toDateTimeLocalValue(sample);
+    expect(formatted).toBe("2026-12-18T14:30");
+    const parsed = fromDateTimeLocalValue(formatted);
+    expect(parsed).not.toBeNull();
+    expect(new Date(parsed!).getHours()).toBe(14);
+    expect(new Date(parsed!).getMinutes()).toBe(30);
+  });
+
+  it("predicts next sleep window and feeding interval accurately", () => {
+    const now = new Date("2026-12-18T12:00:00.000Z");
+    const age = calculateBabyAge("2026-11-18T09:00:00.000Z", now); // 30 days
+    const events: CareEvent[] = [
+      {
+        id: "s1",
+        familyId: "f1",
+        babyId: "b1",
+        type: "sleep",
+        startedAt: "2026-12-18T10:30:00.000Z",
+        endedAt: "2026-12-18T11:30:00.000Z",
+        isActive: false,
+        metadata: {},
+        updatedAt: now.toISOString(),
+      },
+      {
+        id: "f1",
+        familyId: "f1",
+        babyId: "b1",
+        type: "feeding",
+        startedAt: "2026-12-18T11:00:00.000Z",
+        endedAt: "2026-12-18T11:15:00.000Z",
+        isActive: false,
+        metadata: { method: "breast", side: "left" },
+        updatedAt: now.toISOString(),
+      },
+      {
+        id: "f2",
+        familyId: "f1",
+        babyId: "b1",
+        type: "feeding",
+        startedAt: "2026-12-18T08:00:00.000Z",
+        endedAt: "2026-12-18T08:15:00.000Z",
+        isActive: false,
+        metadata: { method: "breast", side: "right" },
+        updatedAt: now.toISOString(),
+      },
+      {
+        id: "f3",
+        familyId: "f1",
+        babyId: "b1",
+        type: "feeding",
+        startedAt: "2026-12-18T05:00:00.000Z",
+        endedAt: "2026-12-18T05:15:00.000Z",
+        isActive: false,
+        metadata: { method: "breast", side: "left" },
+        updatedAt: now.toISOString(),
+      },
+    ];
+
+    const sleepPred = predictNextSleep(events, age, now);
+    expect(sleepPred.state).toBe("predicted");
+    expect(sleepPred.earliestAt).toBeDefined();
+    expect(sleepPred.latestAt).toBeDefined();
+
+    const feedPred = predictNextFeeding(events, age, now);
+    expect(feedPred.state).toBe("predicted");
+    expect(feedPred.averageIntervalMinutes).toBe(180);
+    expect(feedPred.minutesUntil).toBe(120);
+  });
+
+  it("evaluates overnight and daytime auto-night schedule ranges", () => {
+    expect(isNightScheduleActive(new Date(2026, 11, 18, 23, 15), 22, 7)).toBe(true);
+    expect(isNightScheduleActive(new Date(2026, 11, 18, 3, 30), 22, 7)).toBe(true);
+    expect(isNightScheduleActive(new Date(2026, 11, 18, 14, 0), 22, 7)).toBe(false);
+    expect(isNightScheduleActive(new Date(2026, 11, 18, 7, 0), 22, 7)).toBe(false);
   });
 });

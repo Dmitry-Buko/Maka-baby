@@ -4,7 +4,9 @@ import type {
   CareEvent,
   FamilySettings,
   Measurement,
+  MilestoneRecord,
   ReminderItem,
+  SolidFoodRecord,
   SyncQueueItem,
   ToothRecord,
   VaccinationRecord,
@@ -17,6 +19,8 @@ class MakaBabyDB extends Dexie {
   measurements!: EntityTable<Measurement, "id">;
   vaccinations!: EntityTable<VaccinationRecord, "id">;
   teeth!: EntityTable<ToothRecord, "id">;
+  solidFoods!: EntityTable<SolidFoodRecord, "id">;
+  milestones!: EntityTable<MilestoneRecord, "id">;
   settings!: EntityTable<FamilySettings, "id">;
   syncQueue!: EntityTable<SyncQueueItem, "id">;
 
@@ -36,6 +40,18 @@ class MakaBabyDB extends Dexie {
       measurements: "id, babyId, familyId, measuredAt",
       vaccinations: "id, babyId, familyId, vaccineCode, status",
       teeth: "id, babyId, familyId, toothCode",
+      settings: "id",
+      syncQueue: "++id, table, recordId, createdAt",
+    });
+    this.version(3).stores({
+      babies: "id, familyId, updatedAt",
+      careEvents: "id, babyId, familyId, type, startedAt, isActive, deletedAt",
+      reminders: "id, babyId, familyId, type, enabled",
+      measurements: "id, babyId, familyId, measuredAt",
+      vaccinations: "id, babyId, familyId, vaccineCode, status",
+      teeth: "id, babyId, familyId, toothCode",
+      solidFoods: "id, babyId, familyId, triedAt",
+      milestones: "id, babyId, familyId, milestoneCode",
       settings: "id",
       syncQueue: "++id, table, recordId, createdAt",
     });

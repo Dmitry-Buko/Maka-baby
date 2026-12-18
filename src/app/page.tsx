@@ -25,6 +25,7 @@ import {
   getLastBreastSide,
   getMinutesSinceLastWake,
 } from "@/lib/stats/statsCalculator";
+import { predictNextFeeding, predictNextSleep } from "@/lib/stats/predictions";
 import { stopActiveEvent } from "@/lib/db/actions";
 import {
   formatClockTime,
@@ -36,11 +37,15 @@ import { FeedingSheet } from "@/components/trackers/FeedingSheet";
 import { DiaperSheet } from "@/components/trackers/DiaperSheet";
 import { SleepSheet } from "@/components/trackers/SleepSheet";
 import { ExtraEventSheet } from "@/components/trackers/ExtraEventSheet";
+import { EditEventSheet } from "@/components/trackers/EditEventSheet";
 import { WhiteNoiseButton } from "@/components/today/WhiteNoiseButton";
+import type { CareEvent } from "@/types/baby";
 
 export default function TodayPage() {
-  const { baby, settings, events, theme, toggleTheme, syncStatus, syncNow, nowTick } = useApp();
+  const { babies, baby, switchBaby, settings, events, theme, toggleTheme, syncStatus, syncNow, nowTick } =
+    useApp();
   const [openSheet, setOpenSheet] = useState<"feeding" | "diaper" | "sleep" | "extra" | null>(null);
+  const [editingEvent, setEditingEvent] = useState<CareEvent | null>(null);
 
   if (!baby || !settings) return null;
 
@@ -50,6 +55,8 @@ export default function TodayPage() {
   const activeEvents = events.filter((e) => e.isActive && !e.endedAt);
   const lastBreast = getLastBreastSide(events);
   const wakeInfo = getMinutesSinceLastWake(events, nowTick);
+  const sleepPrediction = predictNextSleep(events, age, nowTick);
+  const feedingPrediction = predictNextFeeding(events, age, nowTick);
 
   const lastFeeding = events.find((e) => e.type === "feeding");
   const lastDiaper = events.find((e) => e.type === "diaper");
@@ -125,6 +132,30 @@ export default function TodayPage() {
           </button>
         </div>
       </header>
+
+      {/* Переключатель детей (если в семье 2+ малыша) */}
+      {babies.length > 1 && (
+        <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+          {babies.map((b) => {
+            const active = b.id === baby.id;
+            return (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => void switchBaby(b.id)}
+                className="px-3.5 py-1.5 rounded-2xl text-xs font-semibold shrink-0 transition-all"
+                style={{
+                  backgroundColor: active ? "var(--accent-primary)" : "var(--bg-surface)",
+                  color: active ? "#fff" : "var(--text-secondary)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              >
+                {b.name}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Active Timers Banner */}
       {activeEvents.length > 0 && (
@@ -289,6 +320,82 @@ export default function TodayPage() {
         </div>
       </section>
 
+      {/* Smart Rhythm Predictions */}
+      {(sleepPrediction.state === "predicted" || feedingPrediction.state === "predicted") && (
+        <section className="card-surface rounded-3xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+              Ориентир ритма
+            </span>
+            <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+              Подсказка, не строгое правило
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="soft-surface rounded-2xl p-3">
+              <div className="text-[11px] font-medium flex items-center gap-1" style={{ color: "var(--accent-sleep)" }}>
+                <Moon className="w-3.5 h-3.5" />
+                Следующий сон
+              </div>
+              {sleepPrediction.state === "sleeping" ? (
+                <div className="text-sm font-bold mt-1">Сейчас спит</div>
+              ) : sleepPrediction.state === "predicted" &&
+                sleepPrediction.earliestAt &&
+                sleepPrediction.latestAt ? (
+                <>
+                  <div className="text-sm font-bold mt-1">
+                    {formatClockTime(sleepPrediction.earliestAt.toISOString())}–
+                    {formatClockTime(sleepPrediction.latestAt.toISOString())}
+                  </div>
+                  <div className="text-[11px] mt-0.5" style={{ color: "var(--text-secondary)" }}>
+                    {sleepPrediction.urgency === "overdue"
+                      ? "Окно сна уже подошло"
+                      : sleepPrediction.urgency === "now"
+                      ? "Идеальное время укладывать"
+                      : sleepPrediction.minutesUntilIdeal !== undefined &&
+                        sleepPrediction.minutesUntilIdeal > 0
+                      ? `Через ~${formatDurationMinutes(sleepPrediction.minutesUntilIdeal)}`
+                      : "Скоро пора спать"}
+                  </div>
+                </>
+              ) : (
+                <div className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>
+                  Отметьте сон
+                </div>
+              )}
+            </div>
+
+            <div className="soft-surface rounded-2xl p-3">
+              <div className="text-[11px] font-medium flex items-center gap-1" style={{ color: "var(--accent-feeding)" }}>
+                <Milk className="w-3.5 h-3.5" />
+                Следующее кормление
+              </div>
+              {feedingPrediction.state === "feeding" ? (
+                <div className="text-sm font-bold mt-1">Идёт сейчас</div>
+              ) : feedingPrediction.state === "predicted" && feedingPrediction.nextAt ? (
+                <>
+                  <div className="text-sm font-bold mt-1">
+                    ~{formatClockTime(feedingPrediction.nextAt.toISOString())}
+                  </div>
+                  <div className="text-[11px] mt-0.5" style={{ color: "var(--text-secondary)" }}>
+                    {feedingPrediction.urgency === "due"
+                      ? "Пора предложить еду"
+                      : feedingPrediction.minutesUntil !== undefined &&
+                        feedingPrediction.minutesUntil > 0
+                      ? `Через ~${formatDurationMinutes(feedingPrediction.minutesUntil)}`
+                      : "Скоро кормление"}
+                  </div>
+                </>
+              ) : (
+                <div className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>
+                  Отметьте кормление
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Today's Development Card ("Что происходит с малышом сегодня") */}
       <section className="card-surface rounded-3xl p-5 space-y-4">
         <div className="flex items-start justify-between gap-2">
@@ -410,7 +517,12 @@ export default function TodayPage() {
         ) : (
           <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
             {recentEvents.map((ev) => (
-              <div key={ev.id} className="py-2.5 flex items-center justify-between gap-3">
+              <button
+                key={ev.id}
+                type="button"
+                onClick={() => setEditingEvent(ev)}
+                className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:opacity-85 transition-opacity"
+              >
                 <div className="min-w-0">
                   <div className="text-sm font-semibold truncate">{formatEventTitle(ev)}</div>
                   <div className="text-xs truncate" style={{ color: "var(--text-secondary)" }}>
@@ -420,7 +532,7 @@ export default function TodayPage() {
                 <div className="text-xs font-semibold shrink-0" style={{ color: "var(--text-muted)" }}>
                   {formatClockTime(ev.startedAt)}
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         )}
@@ -456,6 +568,7 @@ export default function TodayPage() {
         familyId={baby.familyId}
         authorName={settings.parentName}
       />
+      <EditEventSheet event={editingEvent} onClose={() => setEditingEvent(null)} />
     </div>
   );
 }

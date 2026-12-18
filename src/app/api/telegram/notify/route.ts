@@ -3,21 +3,12 @@ import { z } from "zod";
 
 const telegramSchema = z.object({
   text: z.string().min(1).max(1000),
+  chatId: z.string().trim().min(1).max(64).optional(),
 });
 
 export async function POST(request: Request) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
-  const chatId = process.env.TELEGRAM_CHAT_ID;
-
-  if (!token || !chatId) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: "Telegram-бот пока не настроен. Укажите TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID в .env.local.",
-      },
-      { status: 503 }
-    );
-  }
+  const fallbackChatId = process.env.TELEGRAM_CHAT_ID;
 
   try {
     const body = await request.json();
@@ -26,18 +17,31 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Пустой текст уведомления" }, { status: 400 });
     }
 
+    const targetChatId = parsed.data.chatId || fallbackChatId;
+
+    if (!token || !targetChatId) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Telegram-бот пока не настроен. Укажите TELEGRAM_BOT_TOKEN в .env.local и Chat ID семьи.",
+        },
+        { status: 503 }
+      );
+    }
+
     const tgRes = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        chat_id: chatId,
+        chat_id: targetChatId,
         text: parsed.data.text,
       }),
     });
 
     if (!tgRes.ok) {
       return NextResponse.json(
-        { ok: false, error: "Telegram API вернул ошибку при отправке." },
+        { ok: false, error: "Telegram API вернул ошибку при отправке. Проверьте Chat ID." },
         { status: 502 }
       );
     }

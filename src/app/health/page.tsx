@@ -5,6 +5,7 @@ import Link from "next/link";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
 import {
+  Award,
   Check,
   FileText,
   Pill,
@@ -14,11 +15,13 @@ import {
   Smile,
   Thermometer,
   Trash2,
+  Utensils,
 } from "lucide-react";
 import { useApp } from "@/components/providers/AppProvider";
 import {
   addMeasurement,
   deleteMeasurement,
+  ensureDefaultMilestones,
   ensureDefaultVaccinations,
   logCareEvent,
   toggleToothRecord,
@@ -29,12 +32,15 @@ import { estimateWhoPercentileLabel, type GrowthMetric } from "@/lib/health/whoS
 import { BABY_TEETH_CATALOG } from "@/lib/health/healthCatalog";
 import { WhoGrowthChart } from "@/components/health/WhoGrowthChart";
 import { TeethChart } from "@/components/health/TeethChart";
+import { SolidsTab } from "@/components/health/SolidsTab";
+import { MilestonesTab } from "@/components/health/MilestonesTab";
 import { formatClockTime, formatEventTitle } from "@/lib/formatters/eventFormatter";
 
-type HealthTab = "growth" | "vaccines" | "teeth" | "medical";
+type HealthTab = "growth" | "vaccines" | "teeth" | "solids" | "milestones" | "medical";
 
 export default function HealthPage() {
-  const { baby, settings, measurements, vaccinations, teeth, events, nowTick } = useApp();
+  const { baby, settings, measurements, vaccinations, teeth, solidFoods, milestones, events, nowTick } =
+    useApp();
   const [tab, setTab] = useState<HealthTab>("growth");
   const [metric, setMetric] = useState<GrowthMetric>("weightKg");
 
@@ -52,6 +58,7 @@ export default function HealthPage() {
   useEffect(() => {
     if (baby) {
       void ensureDefaultVaccinations(baby.familyId, baby.id);
+      void ensureDefaultMilestones(baby.familyId, baby.id);
     }
   }, [baby]);
 
@@ -151,12 +158,14 @@ export default function HealthPage() {
       </header>
 
       {/* Tabs */}
-      <div className="grid grid-cols-4 gap-1.5 p-1 rounded-2xl soft-surface">
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 p-1 rounded-2xl soft-surface">
         {(
           [
             { id: "growth", label: "Рост", icon: Ruler },
             { id: "vaccines", label: "Прививки", icon: ShieldCheck },
             { id: "teeth", label: "Зубки", icon: Smile },
+            { id: "solids", label: "Прикорм", icon: Utensils },
+            { id: "milestones", label: "Умелки", icon: Award },
             { id: "medical", label: "Медкарта", icon: Thermometer },
           ] as const
         ).map((t) => {
@@ -408,7 +417,15 @@ export default function HealthPage() {
         </section>
       )}
 
-      {/* TAB 4: MEDICAL LOG */}
+      {/* TAB 4: SOLIDS */}
+      {tab === "solids" && (
+        <SolidsTab familyId={baby.familyId} babyId={baby.id} solidFoods={solidFoods} />
+      )}
+
+      {/* TAB 5: MILESTONES */}
+      {tab === "milestones" && <MilestonesTab milestones={milestones} />}
+
+      {/* TAB 6: MEDICAL LOG */}
       {tab === "medical" && (
         <div className="space-y-4">
           <div className="card-surface rounded-3xl p-5 space-y-3">

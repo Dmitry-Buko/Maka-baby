@@ -3,6 +3,8 @@
 import React, { useState } from "react";
 import { Moon, Play, Clock } from "lucide-react";
 import { BottomSheet } from "@/components/ui/BottomSheet";
+import { EventTimePicker } from "@/components/trackers/EventTimePicker";
+import { fromDateTimeLocalValue } from "@/lib/formatters/datetimeLocal";
 import { logCareEvent } from "@/lib/db/actions";
 import type { SleepMetadata } from "@/types/baby";
 
@@ -23,6 +25,7 @@ export function SleepSheet({
 }: SleepSheetProps) {
   const [location, setLocation] = useState<SleepMetadata["location"]>("crib");
   const [manualDuration, setManualDuration] = useState(45);
+  const [customEndTime, setCustomEndTime] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -48,7 +51,8 @@ export function SleepSheet({
   const handleLogPastSleep = async () => {
     setSaving(true);
     try {
-      const end = new Date();
+      const customEndIso = fromDateTimeLocalValue(customEndTime);
+      const end = customEndIso ? new Date(customEndIso) : new Date();
       const start = new Date(end.getTime() - manualDuration * 60 * 1000);
       await logCareEvent({
         babyId,
@@ -62,6 +66,7 @@ export function SleepSheet({
         notes,
       });
       setNotes("");
+      setCustomEndTime("");
       onClose();
     } finally {
       setSaving(false);
@@ -129,6 +134,13 @@ export function SleepSheet({
             onChange={(e) => setManualDuration(Number(e.target.value))}
             className="w-full accent-[#6d7eb8] mb-3"
           />
+          <div className="mb-3">
+            <EventTimePicker
+              value={customEndTime}
+              onChange={setCustomEndTime}
+              label="Проснулся"
+            />
+          </div>
           <button
             type="button"
             disabled={saving}
@@ -136,7 +148,7 @@ export function SleepSheet({
             className="w-full py-3 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 soft-surface"
           >
             <Moon className="w-4 h-4" style={{ color: "var(--accent-sleep)" }} />
-            Добавить сон ({manualDuration} мин назад → сейчас)
+            Добавить сон ({manualDuration} мин)
           </button>
         </div>
       </div>

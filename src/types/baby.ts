@@ -72,8 +72,13 @@ export interface FamilySettings {
   inviteCode: string;
   parentRole: ParentRole;
   parentName: string;
+  activeBabyId?: string;
   theme: "day" | "night";
+  autoNightMode?: boolean;
+  nightStartHour?: number; // 0..23, default 22
+  nightEndHour?: number; // 0..23, default 7
   telegramEnabled: boolean;
+  telegramChatId?: string;
   pushEnabled: boolean;
 }
 
@@ -147,9 +152,45 @@ export interface ToothRecord {
   updatedAt: string;
 }
 
+export type FoodCategory = "vegetable" | "fruit" | "grain" | "protein" | "dairy" | "other";
+export type FoodReaction = "none" | "liked" | "disliked" | "mild_rash" | "allergy";
+
+export interface SolidFoodRecord {
+  id: string;
+  familyId: string;
+  babyId: string;
+  foodName: string;
+  category: FoodCategory;
+  triedAt: string; // YYYY-MM-DD
+  reaction: FoodReaction;
+  portion?: string;
+  notes?: string;
+  updatedAt: string;
+}
+
+export interface MilestoneRecord {
+  id: string;
+  familyId: string;
+  babyId: string;
+  milestoneCode: string;
+  title: string;
+  expectedMonth: number;
+  achievedAt?: string | null; // YYYY-MM-DD | null
+  notes?: string;
+  updatedAt: string;
+}
+
 export interface SyncQueueItem {
   id?: number;
-  table: "babies" | "care_events" | "reminders" | "measurements" | "vaccinations" | "teeth";
+  table:
+    | "babies"
+    | "care_events"
+    | "reminders"
+    | "measurements"
+    | "vaccinations"
+    | "teeth"
+    | "solid_foods"
+    | "milestones";
   recordId: string;
   action: "upsert" | "delete";
   payload: Record<string, unknown>;

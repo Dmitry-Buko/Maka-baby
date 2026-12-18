@@ -3,15 +3,16 @@
 import React, { useMemo, useState } from "react";
 import { format, isSameDay, addDays, subDays } from "date-fns";
 import { ru } from "date-fns/locale";
-import { ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pencil, Trash2 } from "lucide-react";
 import { useApp } from "@/components/providers/AppProvider";
 import { deleteCareEvent } from "@/lib/db/actions";
+import { EditEventSheet } from "@/components/trackers/EditEventSheet";
 import {
   formatClockTime,
   formatEventSubtitle,
   formatEventTitle,
 } from "@/lib/formatters/eventFormatter";
-import type { CareEventType } from "@/types/baby";
+import type { CareEvent, CareEventType } from "@/types/baby";
 
 const FILTERS: Array<{ value: CareEventType | "all"; label: string }> = [
   { value: "all", label: "Все" },
@@ -19,12 +20,19 @@ const FILTERS: Array<{ value: CareEventType | "all"; label: string }> = [
   { value: "diaper", label: "Подгузник" },
   { value: "sleep", label: "Сон" },
   { value: "vitamin", label: "Витамин D" },
+  { value: "pumping", label: "Сцеживание" },
+  { value: "bath", label: "Купание" },
+  { value: "walk", label: "Прогулка" },
+  { value: "temperature", label: "Температура" },
+  { value: "medicine", label: "Лекарства" },
+  { value: "note", label: "Заметки" },
 ];
 
 export default function TimelinePage() {
   const { events, nowTick } = useApp();
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
   const [filter, setFilter] = useState<CareEventType | "all">("all");
+  const [editingEvent, setEditingEvent] = useState<CareEvent | null>(null);
 
   const dayEvents = useMemo(() => {
     return events.filter((e) => {
@@ -93,8 +101,12 @@ export default function TimelinePage() {
         ) : (
           <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
             {dayEvents.map((ev) => (
-              <div key={ev.id} className="py-3 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
+              <div key={ev.id} className="py-3 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingEvent(ev)}
+                  className="flex items-center gap-3 min-w-0 flex-1 text-left"
+                >
                   <div
                     className="text-xs font-bold px-2.5 py-1.5 rounded-xl soft-surface shrink-0"
                     style={{ color: "var(--text-primary)" }}
@@ -107,21 +119,34 @@ export default function TimelinePage() {
                       {formatEventSubtitle(ev, nowTick) || "Записано"}
                     </div>
                   </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => deleteCareEvent(ev.id)}
-                  aria-label="Удалить запись"
-                  className="p-2 rounded-xl soft-surface hover:opacity-80 shrink-0"
-                  style={{ color: "var(--text-muted)" }}
-                >
-                  <Trash2 className="w-4 h-4" />
                 </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setEditingEvent(ev)}
+                    aria-label="Редактировать запись"
+                    className="p-2 rounded-xl soft-surface hover:opacity-80"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteCareEvent(ev.id)}
+                    aria-label="Удалить запись"
+                    className="p-2 rounded-xl soft-surface hover:opacity-80"
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
         )}
       </section>
+
+      <EditEventSheet event={editingEvent} onClose={() => setEditingEvent(null)} />
     </div>
   );
 }

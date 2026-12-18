@@ -3,6 +3,8 @@
 import React, { useState } from "react";
 import { Droplets, Sparkles, Check } from "lucide-react";
 import { BottomSheet } from "@/components/ui/BottomSheet";
+import { EventTimePicker } from "@/components/trackers/EventTimePicker";
+import { fromDateTimeLocalValue } from "@/lib/formatters/datetimeLocal";
 import { logCareEvent } from "@/lib/db/actions";
 import type { DiaperKind } from "@/types/baby";
 
@@ -23,23 +25,27 @@ export function DiaperSheet({
 }: DiaperSheetProps) {
   const [kind, setKind] = useState<DiaperKind>("wet");
   const [rashCream, setRashCream] = useState(false);
+  const [customTime, setCustomTime] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
 
   const handleSave = async (selectedKind: DiaperKind = kind) => {
     setSaving(true);
     try {
+      const whenIso = fromDateTimeLocalValue(customTime) ?? new Date().toISOString();
       await logCareEvent({
         babyId,
         familyId,
         authorName,
         type: "diaper",
-        endedAt: new Date().toISOString(),
+        startedAt: whenIso,
+        endedAt: whenIso,
         isActive: false,
         metadata: { kind: selectedKind, rashCream },
         notes,
       });
       setRashCream(false);
+      setCustomTime("");
       setNotes("");
       onClose();
     } finally {
@@ -96,6 +102,8 @@ export function DiaperSheet({
             {rashCream && <Check className="w-3.5 h-3.5" />}
           </span>
         </button>
+
+        <EventTimePicker value={customTime} onChange={setCustomTime} />
 
         <input
           type="text"

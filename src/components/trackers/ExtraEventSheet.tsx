@@ -3,6 +3,8 @@
 import React, { useState } from "react";
 import { Bath, Footprints, Pill, Thermometer, FileText, Droplet } from "lucide-react";
 import { BottomSheet } from "@/components/ui/BottomSheet";
+import { EventTimePicker } from "@/components/trackers/EventTimePicker";
+import { fromDateTimeLocalValue } from "@/lib/formatters/datetimeLocal";
 import { logCareEvent } from "@/lib/db/actions";
 import type { CareEventType } from "@/types/baby";
 
@@ -37,6 +39,7 @@ export function ExtraEventSheet({
   const [selected, setSelected] = useState<CareEventType>("vitamin");
   const [amountMl, setAmountMl] = useState(60);
   const [temperatureC, setTemperatureC] = useState("36.6");
+  const [customTime, setCustomTime] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -52,16 +55,19 @@ export function ExtraEventSheet({
           ? { vitaminName: "Витамин D3" }
           : {};
 
+      const whenIso = fromDateTimeLocalValue(customTime) ?? new Date().toISOString();
       await logCareEvent({
         babyId,
         familyId,
         authorName,
         type: selected,
-        endedAt: new Date().toISOString(),
+        startedAt: whenIso,
+        endedAt: whenIso,
         isActive: false,
         metadata,
         notes,
       });
+      setCustomTime("");
       setNotes("");
       onClose();
     } finally {
@@ -126,6 +132,8 @@ export function ExtraEventSheet({
             />
           </div>
         )}
+
+        <EventTimePicker value={customTime} onChange={setCustomTime} />
 
         <input
           type="text"

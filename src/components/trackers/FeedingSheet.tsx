@@ -3,6 +3,8 @@
 import React, { useState } from "react";
 import { Play, Milk, Check } from "lucide-react";
 import { BottomSheet } from "@/components/ui/BottomSheet";
+import { EventTimePicker } from "@/components/trackers/EventTimePicker";
+import { fromDateTimeLocalValue } from "@/lib/formatters/datetimeLocal";
 import { logCareEvent } from "@/lib/db/actions";
 import type { BottleContent, BreastSide, FeedingMethod } from "@/types/baby";
 
@@ -29,6 +31,7 @@ export function FeedingSheet({
   const [bottleContent, setBottleContent] = useState<BottleContent>("breast_milk");
   const [amountMl, setAmountMl] = useState<number>(60);
   const [manualMinutes, setManualMinutes] = useState<number>(15);
+  const [customTime, setCustomTime] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -56,7 +59,8 @@ export function FeedingSheet({
   const handleQuickManualBreast = async (side: BreastSide) => {
     setSaving(true);
     try {
-      const end = new Date();
+      const customIso = fromDateTimeLocalValue(customTime);
+      const end = customIso ? new Date(customIso) : new Date();
       const start = new Date(end.getTime() - manualMinutes * 60 * 1000);
       await logCareEvent({
         babyId,
@@ -70,6 +74,7 @@ export function FeedingSheet({
         notes,
       });
       setNotes("");
+      setCustomTime("");
       onClose();
     } finally {
       setSaving(false);
@@ -79,17 +84,20 @@ export function FeedingSheet({
   const handleLogBottle = async () => {
     setSaving(true);
     try {
+      const whenIso = fromDateTimeLocalValue(customTime) ?? new Date().toISOString();
       await logCareEvent({
         babyId,
         familyId,
         authorName,
         type: "feeding",
-        endedAt: new Date().toISOString(),
+        startedAt: whenIso,
+        endedAt: whenIso,
         isActive: false,
         metadata: { method: "bottle", bottleContent, amountMl },
         notes,
       });
       setNotes("");
+      setCustomTime("");
       onClose();
     } finally {
       setSaving(false);
@@ -190,6 +198,9 @@ export function FeedingSheet({
               onChange={(e) => setManualMinutes(Number(e.target.value))}
               className="w-full accent-[#d97b59] mb-2.5"
             />
+            <div className="mb-3">
+              <EventTimePicker value={customTime} onChange={setCustomTime} label="Завершено" />
+            </div>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -272,6 +283,8 @@ export function FeedingSheet({
               className="w-full accent-[#d97b59]"
             />
           </div>
+
+          <EventTimePicker value={customTime} onChange={setCustomTime} />
 
           <input
             type="text"

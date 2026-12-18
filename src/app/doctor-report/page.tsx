@@ -9,10 +9,13 @@ import { useApp } from "@/components/providers/AppProvider";
 import { calculateBabyAge, formatDurationMinutes } from "@/lib/guides/ageCalculator";
 import { computeDailySummary } from "@/lib/stats/statsCalculator";
 import { estimateWhoPercentileLabel } from "@/lib/health/whoStandards";
+import { formatClockTime, formatEventTitle } from "@/lib/formatters/eventFormatter";
+import { FOOD_REACTION_META } from "@/lib/health/solidsAndMilestonesCatalog";
 
 export default function DoctorReportPage() {
-  const { baby, events, measurements, vaccinations, teeth, nowTick } = useApp();
-  const [daysWindow, setDaysWindow] = useState<7 | 14>(7);
+  const { baby, events, measurements, vaccinations, teeth, solidFoods, milestones, nowTick } =
+    useApp();
+  const [daysWindow, setDaysWindow] = useState<7 | 14 | 30>(7);
   const [copied, setCopied] = useState(false);
 
   const report = useMemo(() => {
@@ -52,6 +55,11 @@ export default function DoctorReportPage() {
     const recentMeds = events
       .filter((e) => e.type === "temperature" || e.type === "medicine")
       .slice(0, 5);
+    const introducedSolids = solidFoods.length;
+    const foodReactions = solidFoods.filter(
+      (s) => s.reaction === "mild_rash" || s.reaction === "allergy"
+    );
+    const achievedMilestones = milestones.filter((m) => Boolean(m.achievedAt)).length;
 
     return {
       age,
@@ -67,8 +75,11 @@ export default function DoctorReportPage() {
       doneVaccines,
       eruptedTeeth,
       recentMeds,
+      introducedSolids,
+      foodReactions,
+      achievedMilestones,
     };
-  }, [baby, events, measurements, vaccinations, teeth, daysWindow, nowTick]);
+  }, [baby, events, measurements, vaccinations, teeth, solidFoods, milestones, daysWindow, nowTick]);
 
   if (!baby || !report) return null;
 
@@ -87,6 +98,25 @@ export default function DoctorReportPage() {
     `• Сон в сутки: ~${formatDurationMinutes(report.avgSleepMin)}`,
     `• Прививок выполнено: ${report.doneVaccines.length}`,
     `• Зубов: ${report.eruptedTeeth}`,
+    report.introducedSolids > 0 ? `• Прикорм: введено продуктов — ${report.introducedSolids}` : "",
+    report.foodReactions.length > 0
+      ? `• Реакции на прикорм: ${report.foodReactions
+          .map((f) => `${f.foodName} (${FOOD_REACTION_META[f.reaction].label})`)
+          .join(", ")}`
+      : "",
+    report.achievedMilestones > 0 ? `• Отмечено вех развития: ${report.achievedMilestones}` : "",
+    ...(report.recentMeds.length > 0
+      ? [
+          ``,
+          `Недавние замеры температуры и лекарства:`,
+          ...report.recentMeds.map(
+            (m) =>
+              `• ${format(new Date(m.startedAt), "d MMM", { locale: ru })}, ${formatClockTime(
+                m.startedAt
+              )} — ${formatEventTitle(m)}${m.notes ? ` (${m.notes})` : ""}`
+          ),
+        ]
+      : []),
   ]
     .filter(Boolean)
     .join("\n");
@@ -113,7 +143,7 @@ export default function DoctorReportPage() {
           Назад в Здоровье
         </Link>
         <div className="flex gap-1.5">
-          {([7, 14] as const).map((d) => (
+          {([7, 14, 30] as const).map((d) => (
             <button
               key={d}
               type="button"
@@ -195,6 +225,37 @@ export default function DoctorReportPage() {
             </div>
           </div>
         </div>
+
+        {report.recentMeds.length > 0 && (
+          <div>
+            <h2 className="text-sm font-bold mb-1.5">Недавняя температура и лекарства</h2>
+            <ul className="text-xs space-y-1" style={{ color: "var(--text-secondary)" }}>
+              {report.recentMeds.map((m) => (
+                <li key={m.id}>
+                  • {format(new Date(m.startedAt), "d MMM", { locale: ru })},{" "}
+                  {formatClockTime(m.startedAt)} — <strong>{formatEventTitle(m)}</strong>
+                  {m.notes ? ` (${m.notes})` : ""}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {report.foodReactions.length > 0 && (
+          <div>
+            <h2 className="text-sm font-bold mb-1.5" style={{ color: "var(--accent-primary)" }}>
+              Реакции на прикорм
+            </h2>
+            <ul className="text-xs space-y-1" style={{ color: "var(--text-secondary)" }}>
+              {report.foodReactions.map((f) => (
+                <li key={f.id}>
+                  • <strong>{f.foodName}</strong> — {FOOD_REACTION_META[f.reaction].label} ({f.triedAt})
+                  {f.notes ? ` · ${f.notes}` : ""}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {report.doneVaccines.length > 0 && (
           <div>

@@ -1,5 +1,19 @@
-const CACHE_NAME = "maka-baby-v3";
-const OFFLINE_ASSETS = ["/", "/manifest.webmanifest", "/icons/icon-192.svg", "/icons/icon-512.svg"];
+const CACHE_NAME = "maka-baby-v4";
+const OFFLINE_ASSETS = [
+  "/",
+  "/timeline",
+  "/health",
+  "/stats",
+  "/reminders",
+  "/settings",
+  "/doctor-report",
+  "/manifest.webmanifest",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/apple-touch-icon.png",
+  "/icons/icon-192.svg",
+  "/icons/icon-512.svg",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

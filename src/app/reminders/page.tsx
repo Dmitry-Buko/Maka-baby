@@ -1,11 +1,16 @@
 "use client";
 
-import React, { useState } from "react";
-import { Bell, Plus, Send, Trash2 } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Bell, Check, Pencil, Plus, Send, Trash2, X } from "lucide-react";
 import { useApp } from "@/components/providers/AppProvider";
 import { createId } from "@/lib/db/dexie";
-import { deleteReminder, upsertReminder } from "@/lib/db/actions";
-import type { ReminderItem } from "@/types/baby";
+import {
+  deleteReminder,
+  updateFamilySettings,
+  upsertReminder,
+} from "@/lib/db/actions";
+import { getSupabaseClient } from "@/lib/supabase/client";
+import type { ReminderItem, ReminderType } from "@/types/baby";
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -18,36 +23,96 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
+const REMINDER_TYPES: Array<{ value: ReminderType; label: string }> = [
+  { value: "feeding", label: "Кормление" },
+  { value: "vitamin", label: "Витамин D" },
+  { value: "sleep", label: "Сон" },
+  { value: "diaper", label: "Подгузник" },
+  { value: "custom", label: "Своё" },
+];
+
 export default function RemindersPage() {
-  const { baby, reminders } = useApp();
+  const { baby, settings, reminders } = useApp();
+
+  // Форма создания / редактирования напоминания
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
+  const [type, setType] = useState<ReminderType>("custom");
+  const [scheduleMode, setScheduleMode] = useState<"interval" | "daily">("interval");
   const [intervalMinutes, setIntervalMinutes] = useState("180");
+  const [dailyTime, setDailyTime] = useState("09:30");
+  const [notifyPush, setNotifyPush] = useState(true);
+  const [notifyTelegram, setNotifyTelegram] = useState(false);
+
+  // Telegram Chat ID семьи
+  const [telegramChatId, setTelegramChatId] = useState(settings?.telegramChatId ?? "");
+  const [tgSaved, setTgSaved] = useState(false);
+
   const [pushMessage, setPushMessage] = useState<string | null>(null);
   const [tgMessage, setTgMessage] = useState<string | null>(null);
 
-  if (!baby) return null;
+  useEffect(() => {
+    setTelegramChatId(settings?.telegramChatId ?? "");
+  }, [settings?.telegramChatId]);
 
-  const handleToggle = async (item: ReminderItem) => {
+  if (!baby || !settings) return null;
+
+  const resetForm = () => {
+    setEditingId(null);
+    setTitle("");
+    setType("custom");
+    setScheduleMode("interval");
+    setIntervalMinutes("180");
+    setDailyTime("09:30");
+    setNotifyPush(true);
+    setNotifyTelegram(false);
+  };
+
+  const startEdit = (item: ReminderItem) => {
+    setEditingId(item.id);
+    setTitle(item.title);
+    setType(item.type);
+    if (item.dailyTime) {
+      setScheduleMode("daily");
+      setDailyTime(item.dailyTime);
+    } else {
+      setScheduleMode("interval");
+      setIntervalMinutes(String(item.intervalMinutes ?? 180));
+    }
+    setNotifyPush(item.notifyPush);
+    setNotifyTelegram(item.notifyTelegram);
+  };
+
+  const handleToggleEnabled = async (item: ReminderItem) => {
     await upsertReminder({ ...item, enabled: !item.enabled });
   };
 
-  const handleAdd = async (e: React.FormEvent) => {
+  const handleToggleChannel = async (
+    item: ReminderItem,
+    channel: "notifyPush" | "notifyTelegram"
+  ) => {
+    await upsertReminder({ ...item, [channel]: !item[channel] });
+  };
+
+  const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
+
+    const existing = editingId ? reminders.find((r) => r.id === editingId) : null;
     await upsertReminder({
-      id: createId(),
+      id: existing?.id ?? createId(),
       familyId: baby.familyId,
       babyId: baby.id,
-      type: "custom",
+      type,
       title: title.trim(),
-      intervalMinutes: Number(intervalMinutes) || 180,
-      dailyTime: null,
-      enabled: true,
-      notifyPush: true,
-      notifyTelegram: false,
+      intervalMinutes: scheduleMode === "interval" ? Math.max(15, Number(intervalMinutes) || 180) : null,
+      dailyTime: scheduleMode === "daily" ? dailyTime : null,
+      enabled: existing ? existing.enabled : true,
+      notifyPush,
+      notifyTelegram,
       updatedAt: new Date().toISOString(),
     });
-    setTitle("");
+    resetForm();
   };
 
   const handleEnablePush = async () => {
@@ -78,20 +143,62 @@ export default function RemindersPage() {
         applicationServerKey: urlBase64ToUint8Array(vapidKey),
       });
 
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (session?.access_token) {
+          headers.Authorization = `Bearer ${session.access_token}`;
+        }
+      }
+
       const res = await fetch("/api/push/subscribe", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ familyId: baby.familyId, subscription: sub }),
       });
+      const data = (await res.json()) as { ok?: boolean; persisted?: boolean; error?: string };
 
-      if (res.ok) {
-        setPushMessage("Web Push успешно подключены для этого устройства!");
+      if (res.ok && data.ok) {
+        await updateFamilySettings({ pushEnabled: true });
+        setPushMessage(
+          data.persisted
+            ? "Web Push подключены и сохранены в облаке для фоновых напоминаний!"
+            : "Web Push подключены локально (для фоновой отправки подключите облако Supabase)."
+        );
       } else {
-        setPushMessage("Не удалось сохранить подписку на сервере.");
+        setPushMessage(data.error || "Не удалось сохранить подписку на сервере.");
       }
     } catch {
       setPushMessage("Ошибка при подключении Push-уведомлений.");
     }
+  };
+
+  const handleSaveTelegramChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = telegramChatId.trim();
+    await updateFamilySettings({
+      telegramChatId: cleaned || undefined,
+      telegramEnabled: Boolean(cleaned),
+    });
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (session) {
+        await supabase
+          .from("families")
+          .update({ telegram_chat_id: cleaned || null })
+          .eq("id", settings.familyId);
+      }
+    }
+
+    setTgSaved(true);
+    setTimeout(() => setTgSaved(false), 2000);
   };
 
   const handleTestTelegram = async () => {
@@ -101,14 +208,15 @@ export default function RemindersPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          text: `Maka Baby: тестовое напоминание для семьи (${baby.name}).`,
+          text: `🔔 Maka Baby: тестовое напоминание для семьи (${baby.name}).`,
+          chatId: telegramChatId.trim() || undefined,
         }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (res.ok && data.ok) {
         setTgMessage("Тестовое сообщение отправлено в Telegram!");
       } else {
-        setTgMessage(data.error || "Настройте TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID в .env.local.");
+        setTgMessage(data.error || "Настройте TELEGRAM_BOT_TOKEN в .env.local и Chat ID семьи.");
       }
     } catch {
       setTgMessage("Не удалось связаться с API Telegram.");
@@ -120,7 +228,7 @@ export default function RemindersPage() {
       <header>
         <h1 className="text-2xl font-bold tracking-tight">Умные напоминания</h1>
         <p className="text-sm mt-0.5" style={{ color: "var(--text-secondary)" }}>
-          Мягкие подсказки о кормлении, витамине D и уходе
+          Мягкие подсказки о кормлении, витамине D и уходе через Push или Telegram
         </p>
       </header>
 
@@ -145,6 +253,25 @@ export default function RemindersPage() {
             Проверить Telegram
           </button>
         </div>
+
+        <form onSubmit={handleSaveTelegramChat} className="flex gap-2">
+          <input
+            type="text"
+            placeholder="Telegram Chat ID семьи (необязательно)"
+            value={telegramChatId}
+            onChange={(e) => setTelegramChatId(e.target.value)}
+            className="flex-1 rounded-xl px-3.5 py-2 text-xs soft-surface outline-none"
+          />
+          <button
+            type="submit"
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold soft-surface flex items-center gap-1"
+            style={{ color: "var(--accent-diaper)" }}
+          >
+            {tgSaved && <Check className="w-3.5 h-3.5" />}
+            {tgSaved ? "Сохранено" : "Сохранить ID"}
+          </button>
+        </form>
+
         {pushMessage && (
           <p className="text-xs px-3 py-2 rounded-xl soft-surface" style={{ color: "var(--text-secondary)" }}>
             {pushMessage}
@@ -165,75 +292,213 @@ export default function RemindersPage() {
         {reminders.map((r) => (
           <div
             key={r.id}
-            className="p-3.5 rounded-2xl soft-surface flex items-center justify-between gap-3"
+            className="p-3.5 rounded-2xl soft-surface space-y-2"
           >
-            <div className="min-w-0">
-              <div className="text-sm font-semibold truncate">{r.title}</div>
-              <div className="text-xs mt-0.5" style={{ color: "var(--text-secondary)" }}>
-                {r.dailyTime
-                  ? `Каждый день в ${r.dailyTime}`
-                  : r.intervalMinutes
-                  ? `Каждые ${Math.round(r.intervalMinutes / 60 * 10) / 10} ч`
-                  : "По расписанию"}
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-sm font-semibold truncate">{r.title}</div>
+                <div className="text-xs mt-0.5" style={{ color: "var(--text-secondary)" }}>
+                  {r.dailyTime
+                    ? `Каждый день в ${r.dailyTime}`
+                    : r.intervalMinutes
+                    ? `Каждые ${Math.round((r.intervalMinutes / 60) * 10) / 10} ч (${r.intervalMinutes} мин)`
+                    : "По расписанию"}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleToggleEnabled(r)}
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors"
+                  style={{
+                    backgroundColor: r.enabled ? "var(--accent-diaper)" : "var(--border-subtle)",
+                    color: r.enabled ? "#fff" : "var(--text-secondary)",
+                  }}
+                >
+                  {r.enabled ? "Вкл" : "Выкл"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startEdit(r)}
+                  aria-label="Редактировать напоминание"
+                  className="p-1.5 rounded-xl"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  <Pencil className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => deleteReminder(r.id)}
+                  aria-label="Удалить напоминание"
+                  className="p-1.5 rounded-xl"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => handleToggle(r)}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors"
+                onClick={() => handleToggleChannel(r, "notifyPush")}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors"
                 style={{
-                  backgroundColor: r.enabled ? "var(--accent-diaper)" : "var(--border-subtle)",
-                  color: r.enabled ? "#fff" : "var(--text-secondary)",
+                  backgroundColor: r.notifyPush ? "var(--accent-primary-soft)" : "var(--bg-surface)",
+                  color: r.notifyPush ? "var(--accent-primary)" : "var(--text-muted)",
                 }}
               >
-                {r.enabled ? "Вкл" : "Выкл"}
+                Push {r.notifyPush ? "✓" : ""}
               </button>
               <button
                 type="button"
-                onClick={() => deleteReminder(r.id)}
-                aria-label="Удалить напоминание"
-                className="p-1.5 rounded-xl"
-                style={{ color: "var(--text-muted)" }}
+                onClick={() => handleToggleChannel(r, "notifyTelegram")}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors"
+                style={{
+                  backgroundColor: r.notifyTelegram ? "var(--accent-sleep-soft)" : "var(--bg-surface)",
+                  color: r.notifyTelegram ? "var(--accent-sleep)" : "var(--text-muted)",
+                }}
               >
-                <Trash2 className="w-4 h-4" />
+                Telegram {r.notifyTelegram ? "✓" : ""}
               </button>
             </div>
           </div>
         ))}
       </section>
 
-      {/* Add Custom Reminder */}
-      <form onSubmit={handleAdd} className="card-surface rounded-3xl p-5 space-y-3">
-        <h2 className="text-sm font-bold">Добавить своё напоминание</h2>
+      {/* Add / Edit Reminder Form */}
+      <form onSubmit={handleSubmitForm} className="card-surface rounded-3xl p-5 space-y-3.5">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-bold">
+            {editingId ? "Редактировать напоминание" : "Добавить напоминание"}
+          </h2>
+          {editingId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="text-xs font-semibold flex items-center gap-1"
+              style={{ color: "var(--text-muted)" }}
+            >
+              <X className="w-3.5 h-3.5" />
+              Отмена
+            </button>
+          )}
+        </div>
+
         <input
           type="text"
-          placeholder="Например: Дать капли от колик или массаж"
+          placeholder="Например: Дать витамин D3 или капли от колик"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           className="w-full rounded-xl px-3.5 py-2.5 text-sm soft-surface outline-none"
         />
-        <div className="flex items-center gap-3">
-          <label className="text-xs shrink-0" style={{ color: "var(--text-secondary)" }}>
-            Интервал (минут):
-          </label>
-          <input
-            type="number"
-            min={30}
-            max={1440}
-            step={30}
-            value={intervalMinutes}
-            onChange={(e) => setIntervalMinutes(e.target.value)}
-            className="w-24 rounded-xl px-3 py-2 text-sm soft-surface outline-none"
-          />
+
+        <div className="flex flex-wrap gap-1.5">
+          {REMINDER_TYPES.map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              onClick={() => setType(t.value)}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold"
+              style={{
+                backgroundColor:
+                  type === t.value ? "var(--accent-primary)" : "var(--bg-surface-soft)",
+                color: type === t.value ? "#fff" : "var(--text-secondary)",
+              }}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 p-1 rounded-xl soft-surface">
+          <button
+            type="button"
+            onClick={() => setScheduleMode("interval")}
+            className="py-2 rounded-lg text-xs font-semibold"
+            style={{
+              backgroundColor: scheduleMode === "interval" ? "var(--bg-surface)" : "transparent",
+              color: scheduleMode === "interval" ? "var(--accent-primary)" : "var(--text-secondary)",
+            }}
+          >
+            По интервалу
+          </button>
+          <button
+            type="button"
+            onClick={() => setScheduleMode("daily")}
+            className="py-2 rounded-lg text-xs font-semibold"
+            style={{
+              backgroundColor: scheduleMode === "daily" ? "var(--bg-surface)" : "transparent",
+              color: scheduleMode === "daily" ? "var(--accent-primary)" : "var(--text-secondary)",
+            }}
+          >
+            В точное время дня
+          </button>
+        </div>
+
+        {scheduleMode === "interval" ? (
+          <div className="flex items-center gap-3">
+            <label className="text-xs shrink-0" style={{ color: "var(--text-secondary)" }}>
+              Интервал (минут):
+            </label>
+            <input
+              type="number"
+              min={15}
+              max={1440}
+              step={15}
+              value={intervalMinutes}
+              onChange={(e) => setIntervalMinutes(e.target.value)}
+              className="w-28 rounded-xl px-3 py-2 text-sm soft-surface outline-none"
+            />
+          </div>
+        ) : (
+          <div className="flex items-center gap-3">
+            <label className="text-xs shrink-0" style={{ color: "var(--text-secondary)" }}>
+              Каждый день в:
+            </label>
+            <input
+              type="time"
+              value={dailyTime}
+              onChange={(e) => setDailyTime(e.target.value)}
+              className="w-32 rounded-xl px-3 py-2 text-sm soft-surface outline-none"
+            />
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setNotifyPush((v) => !v)}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold"
+              style={{
+                backgroundColor: notifyPush ? "var(--accent-primary-soft)" : "var(--bg-surface-soft)",
+                color: notifyPush ? "var(--accent-primary)" : "var(--text-muted)",
+              }}
+            >
+              Push {notifyPush ? "✓" : ""}
+            </button>
+            <button
+              type="button"
+              onClick={() => setNotifyTelegram((v) => !v)}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold"
+              style={{
+                backgroundColor: notifyTelegram ? "var(--accent-sleep-soft)" : "var(--bg-surface-soft)",
+                color: notifyTelegram ? "var(--accent-sleep)" : "var(--text-muted)",
+              }}
+            >
+              Telegram {notifyTelegram ? "✓" : ""}
+            </button>
+          </div>
+
           <button
             type="submit"
             disabled={!title.trim()}
-            className="ml-auto px-4 py-2 rounded-xl text-xs font-semibold text-white flex items-center gap-1 disabled:opacity-50"
+            className="px-4 py-2.5 rounded-xl text-xs font-semibold text-white flex items-center gap-1 disabled:opacity-50"
             style={{ backgroundColor: "var(--accent-primary)" }}
           >
-            <Plus className="w-4 h-4" />
-            Добавить
+            {editingId ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+            {editingId ? "Сохранить" : "Добавить"}
           </button>
         </div>
       </form>

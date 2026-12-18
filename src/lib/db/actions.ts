@@ -6,15 +6,20 @@ import type {
   CareEventMetadata,
   CareEventType,
   FamilySettings,
+  FoodCategory,
+  FoodReaction,
   Gender,
   Measurement,
+  MilestoneRecord,
   ParentRole,
   ReminderItem,
+  SolidFoodRecord,
   ToothRecord,
   VaccinationRecord,
   VaccinationStatus,
 } from "@/types/baby";
 import { DEFAULT_VACCINE_SCHEDULE } from "@/lib/health/healthCatalog";
+import { DEFAULT_MILESTONES } from "@/lib/health/solidsAndMilestonesCatalog";
 
 export async function createInitialProfile(input: {
   babyName: string;
@@ -37,6 +42,7 @@ export async function createInitialProfile(input: {
     inviteCode: generateInviteCode(),
     parentRole: input.parentRole,
     parentName: input.parentName.trim() || (input.parentRole === "mom" ? "Мама" : "Папа"),
+    activeBabyId: babyId,
     theme: "day",
     telegramEnabled: false,
     pushEnabled: false,
@@ -165,6 +171,34 @@ export async function stopActiveEvent(
   void flushSyncQueue();
 }
 
+export async function updateCareEvent(
+  eventId: string,
+  patch: {
+    startedAt?: string;
+    endedAt?: string | null;
+    isActive?: boolean;
+    metadata?: CareEventMetadata;
+    notes?: string;
+  }
+): Promise<CareEvent | null> {
+  const existing = await db.careEvents.get(eventId);
+  if (!existing) return null;
+  const now = new Date().toISOString();
+  const updated: CareEvent = {
+    ...existing,
+    startedAt: patch.startedAt ?? existing.startedAt,
+    endedAt: patch.endedAt !== undefined ? patch.endedAt : existing.endedAt,
+    isActive: patch.isActive !== undefined ? patch.isActive : existing.isActive,
+    metadata: patch.metadata !== undefined ? { ...existing.metadata, ...patch.metadata } : existing.metadata,
+    notes: patch.notes !== undefined ? patch.notes.trim() || undefined : existing.notes,
+    updatedAt: now,
+  };
+  await db.careEvents.put(updated);
+  await queueSync("care_events", updated.id, "upsert", updated as unknown as Record<string, unknown>);
+  void flushSyncQueue();
+  return updated;
+}
+
 export async function deleteCareEvent(eventId: string): Promise<void> {
   const existing = await db.careEvents.get(eventId);
   if (!existing) return;
@@ -196,6 +230,34 @@ export async function updateBabyProfile(
   void flushSyncQueue();
 }
 
+export async function updateFamilySettings(
+  patch: Partial<
+    Pick<
+      FamilySettings,
+      | "parentName"
+      | "parentRole"
+      | "familyName"
+      | "activeBabyId"
+      | "theme"
+      | "autoNightMode"
+      | "nightStartHour"
+      | "nightEndHour"
+      | "telegramEnabled"
+      | "telegramChatId"
+      | "pushEnabled"
+    >
+  >
+): Promise<FamilySettings | null> {
+  const current = await db.settings.get("current");
+  if (!current) return null;
+  const updated: FamilySettings = {
+    ...current,
+    ...patch,
+  };
+  await db.settings.put(updated);
+  return updated;
+}
+
 export async function toggleThemeSetting(): Promise<"day" | "night"> {
   const current = await db.settings.get("current");
   const next: "day" | "night" = current?.theme === "night" ? "day" : "night";
@@ -213,7 +275,12 @@ export async function upsertReminder(item: ReminderItem): Promise<void> {
 }
 
 export async function deleteReminder(id: string): Promise<void> {
+  const existing = await db.reminders.get(id);
   await db.reminders.delete(id);
+  if (existing) {
+    await queueSync("reminders", id, "delete", { familyId: existing.familyId });
+    void flushSyncQueue();
+  }
 }
 
 // --- Этап 2: Здоровье и рост (замеры, прививки, зубы) ---
@@ -245,7 +312,12 @@ export async function addMeasurement(input: {
 }
 
 export async function deleteMeasurement(id: string): Promise<void> {
+  const existing = await db.measurements.get(id);
   await db.measurements.delete(id);
+  if (existing) {
+    await queueSync("measurements", id, "delete", { familyId: existing.familyId });
+    void flushSyncQueue();
+  }
 }
 
 export async function ensureDefaultVaccinations(
@@ -320,4 +392,211 @@ export async function toggleToothRecord(input: {
   await db.teeth.put(record);
   await queueSync("teeth", record.id, "upsert", record as unknown as Record<string, unknown>);
   void flushSyncQueue();
+}
+
+export async function addBabyProfile(input: {
+  familyId: string;
+  name: string;
+  gender: Gender;
+  birthDate: string;
+  birthWeightG?: number;
+  birthHeightCm?: number;
+}): Promise<BabyProfile> {
+  const now = new Date().toISOString();
+  const baby: BabyProfile = {
+    id: createId(),
+    familyId: input.familyId,
+    name: input.name.trim(),
+    gender: input.gender,
+    birthDate: input.birthDate,
+    birthWeightG: input.birthWeightG,
+    birthHeightCm: input.birthHeightCm,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await db.babies.put(baby);
+  await updateFamilySettings({ activeBabyId: baby.id });
+  await queueSync("babies", baby.id, "upsert", baby as unknown as Record<string, unknown>);
+  void flushSyncQueue();
+  return baby;
+}
+
+export async function setActiveBabyId(babyId: string): Promise<void> {
+  await updateFamilySettings({ activeBabyId: babyId });
+}
+
+// --- Этап 3: Прикорм и вехи развития (Milestones) ---
+
+export async function addSolidFood(input: {
+  familyId: string;
+  babyId: string;
+  foodName: string;
+  category: FoodCategory;
+  triedAt: string;
+  reaction: FoodReaction;
+  portion?: string;
+  notes?: string;
+}): Promise<SolidFoodRecord> {
+  const record: SolidFoodRecord = {
+    id: createId(),
+    familyId: input.familyId,
+    babyId: input.babyId,
+    foodName: input.foodName.trim(),
+    category: input.category,
+    triedAt: input.triedAt,
+    reaction: input.reaction,
+    portion: input.portion?.trim() || undefined,
+    notes: input.notes?.trim() || undefined,
+    updatedAt: new Date().toISOString(),
+  };
+  await db.solidFoods.put(record);
+  await queueSync("solid_foods", record.id, "upsert", record as unknown as Record<string, unknown>);
+  void flushSyncQueue();
+  return record;
+}
+
+export async function deleteSolidFood(id: string): Promise<void> {
+  const existing = await db.solidFoods.get(id);
+  await db.solidFoods.delete(id);
+  if (existing) {
+    await queueSync("solid_foods", id, "delete", { familyId: existing.familyId });
+    void flushSyncQueue();
+  }
+}
+
+export async function ensureDefaultMilestones(
+  familyId: string,
+  babyId: string
+): Promise<void> {
+  const existing = await db.milestones.where("babyId").equals(babyId).count();
+  if (existing > 0) return;
+
+  const now = new Date().toISOString();
+  const records: MilestoneRecord[] = DEFAULT_MILESTONES.map((m) => ({
+    id: createId(),
+    familyId,
+    babyId,
+    milestoneCode: m.code,
+    title: m.title,
+    expectedMonth: m.expectedMonth,
+    achievedAt: null,
+    updatedAt: now,
+  }));
+
+  await db.milestones.bulkPut(records);
+  for (const rec of records) {
+    await queueSync("milestones", rec.id, "upsert", rec as unknown as Record<string, unknown>);
+  }
+  void flushSyncQueue();
+}
+
+export async function updateMilestone(
+  id: string,
+  patch: { achievedAt?: string | null; notes?: string }
+): Promise<void> {
+  const existing = await db.milestones.get(id);
+  if (!existing) return;
+  const updated: MilestoneRecord = {
+    ...existing,
+    achievedAt: patch.achievedAt !== undefined ? patch.achievedAt : existing.achievedAt,
+    notes: patch.notes !== undefined ? patch.notes.trim() || undefined : existing.notes,
+    updatedAt: new Date().toISOString(),
+  };
+  await db.milestones.put(updated);
+  await queueSync("milestones", updated.id, "upsert", updated as unknown as Record<string, unknown>);
+  void flushSyncQueue();
+}
+
+export interface BackupPayload {
+  exportedAt?: string;
+  app?: string;
+  babies?: BabyProfile[];
+  careEvents?: CareEvent[];
+  reminders?: ReminderItem[];
+  measurements?: Measurement[];
+  vaccinations?: VaccinationRecord[];
+  teeth?: ToothRecord[];
+  solidFoods?: SolidFoodRecord[];
+  milestones?: MilestoneRecord[];
+}
+
+export async function importBackupData(payload: BackupPayload): Promise<{
+  babies: number;
+  careEvents: number;
+  reminders: number;
+  measurements: number;
+  vaccinations: number;
+  teeth: number;
+  solidFoods: number;
+  milestones: number;
+}> {
+  const babies = Array.isArray(payload.babies) ? payload.babies : [];
+  const careEvents = Array.isArray(payload.careEvents) ? payload.careEvents : [];
+  const reminders = Array.isArray(payload.reminders) ? payload.reminders : [];
+  const measurements = Array.isArray(payload.measurements) ? payload.measurements : [];
+  const vaccinations = Array.isArray(payload.vaccinations) ? payload.vaccinations : [];
+  const teeth = Array.isArray(payload.teeth) ? payload.teeth : [];
+  const solidFoods = Array.isArray(payload.solidFoods) ? payload.solidFoods : [];
+  const milestones = Array.isArray(payload.milestones) ? payload.milestones : [];
+
+  await db.transaction(
+    "rw",
+    [
+      db.babies,
+      db.careEvents,
+      db.reminders,
+      db.measurements,
+      db.vaccinations,
+      db.teeth,
+      db.solidFoods,
+      db.milestones,
+    ],
+    async () => {
+      if (babies.length > 0) await db.babies.bulkPut(babies);
+      if (careEvents.length > 0) await db.careEvents.bulkPut(careEvents);
+      if (reminders.length > 0) await db.reminders.bulkPut(reminders);
+      if (measurements.length > 0) await db.measurements.bulkPut(measurements);
+      if (vaccinations.length > 0) await db.vaccinations.bulkPut(vaccinations);
+      if (teeth.length > 0) await db.teeth.bulkPut(teeth);
+      if (solidFoods.length > 0) await db.solidFoods.bulkPut(solidFoods);
+      if (milestones.length > 0) await db.milestones.bulkPut(milestones);
+    }
+  );
+
+  for (const b of babies) {
+    await queueSync("babies", b.id, "upsert", b as unknown as Record<string, unknown>);
+  }
+  for (const e of careEvents) {
+    await queueSync("care_events", e.id, "upsert", e as unknown as Record<string, unknown>);
+  }
+  for (const r of reminders) {
+    await queueSync("reminders", r.id, "upsert", r as unknown as Record<string, unknown>);
+  }
+  for (const m of measurements) {
+    await queueSync("measurements", m.id, "upsert", m as unknown as Record<string, unknown>);
+  }
+  for (const v of vaccinations) {
+    await queueSync("vaccinations", v.id, "upsert", v as unknown as Record<string, unknown>);
+  }
+  for (const t of teeth) {
+    await queueSync("teeth", t.id, "upsert", t as unknown as Record<string, unknown>);
+  }
+  for (const sf of solidFoods) {
+    await queueSync("solid_foods", sf.id, "upsert", sf as unknown as Record<string, unknown>);
+  }
+  for (const ms of milestones) {
+    await queueSync("milestones", ms.id, "upsert", ms as unknown as Record<string, unknown>);
+  }
+  void flushSyncQueue();
+
+  return {
+    babies: babies.length,
+    careEvents: careEvents.length,
+    reminders: reminders.length,
+    measurements: measurements.length,
+    vaccinations: vaccinations.length,
+    teeth: teeth.length,
+    solidFoods: solidFoods.length,
+    milestones: milestones.length,
+  };
 }
