@@ -29,9 +29,14 @@ export async function POST(request: Request) {
 
     const userClient = token ? getSupabaseUserClient(token) : null;
     const adminClient = getSupabaseAdminClient();
-    const client = userClient ?? adminClient;
+    const hasSupabase = Boolean(
+      process.env.NEXT_PUBLIC_SUPABASE_URL &&
+        (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+          adminClient)
+    );
 
-    if (!client) {
+    if (!hasSupabase) {
       return NextResponse.json({
         ok: true,
         persisted: false,
@@ -40,13 +45,23 @@ export async function POST(request: Request) {
       });
     }
 
-    let userId: string | null = null;
-    if (userClient) {
-      const { data } = await userClient.auth.getUser();
-      userId = data.user?.id ?? null;
+    if (!userClient) {
+      return NextResponse.json(
+        { ok: false, error: "Требуется авторизация для сохранения Push-подписки" },
+        { status: 401 }
+      );
     }
 
-    const { error } = await client.from("push_subscriptions").upsert(
+    const { data: userData, error: userError } = await userClient.auth.getUser();
+    if (userError || !userData.user) {
+      return NextResponse.json(
+        { ok: false, error: "Недействительная сессия авторизации" },
+        { status: 401 }
+      );
+    }
+
+    const userId = userData.user.id;
+    const { error } = await userClient.from("push_subscriptions").upsert(
       {
         family_id: parsed.data.familyId,
         user_id: userId,

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { isApiRequestAuthorized } from "@/lib/supabase/server";
 
 const telegramSchema = z.object({
   text: z.string().min(1).max(1000),
@@ -7,6 +8,10 @@ const telegramSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  if (!(await isApiRequestAuthorized(request))) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const fallbackChatId = process.env.TELEGRAM_CHAT_ID;
 

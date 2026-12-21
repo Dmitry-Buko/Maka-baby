@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Download, Moon, Plus, Smartphone, Sun, Upload, Users } from "lucide-react";
+import { Download, Moon, Plus, Smartphone, Sun, Trash2, Upload, Users } from "lucide-react";
 import { useApp } from "@/components/providers/AppProvider";
 import {
   addBabyProfile,
+  deleteBabyProfile,
   importBackupData,
   updateBabyProfile,
   updateFamilySettings,
@@ -18,8 +19,10 @@ import type { Gender, ParentRole } from "@/types/baby";
 export default function SettingsPage() {
   const { babies, baby, switchBaby, settings, theme, toggleTheme, syncStatus } = useApp();
 
-  // Добавление ещё одного малыша
+  // Добавление и удаление малыша
   const [showAddBaby, setShowAddBaby] = useState(false);
+  const [confirmDeleteBabyId, setConfirmDeleteBabyId] = useState<string | null>(null);
+  const [babyDeleteError, setBabyDeleteError] = useState<string | null>(null);
   const [newBabyName, setNewBabyName] = useState("");
   const [newBabyGender, setNewBabyGender] = useState<Gender>("boy");
   const [newBabyBirthDate, setNewBabyBirthDate] = useState(() =>
@@ -151,7 +154,7 @@ export default function SettingsPage() {
       }
       const counts = await importBackupData(parsed);
       setBackupNotice(
-        `Восстановлено: ${counts.careEvents} записей, ${counts.measurements} замеров, ${counts.vaccinations} прививок, ${counts.teeth} зубов, ${counts.reminders} напоминаний.`
+        `Восстановлено: ${counts.careEvents} записей, ${counts.measurements} замеров, ${counts.vaccinations} прививок, ${counts.teeth} зубов, ${counts.solidFoods} прикормов, ${counts.milestones} вех, ${counts.reminders} напоминаний.`
       );
     } catch {
       setBackupNotice("Не удалось прочитать JSON-файл. Проверьте, что выбран бэкап Maka Baby.");
@@ -171,6 +174,16 @@ export default function SettingsPage() {
     });
     setNewBabyName("");
     setShowAddBaby(false);
+  };
+
+  const handleDeleteBaby = async (babyId: string) => {
+    setBabyDeleteError(null);
+    const res = await deleteBabyProfile(babyId);
+    if (!res.ok) {
+      setBabyDeleteError(res.error || "Не удалось удалить профиль");
+      return;
+    }
+    setConfirmDeleteBabyId(null);
   };
 
   return (
@@ -200,22 +213,68 @@ export default function SettingsPage() {
         <div className="flex flex-wrap gap-2">
           {babies.map((b) => {
             const active = b.id === baby.id;
+            const confirming = confirmDeleteBabyId === b.id;
             return (
-              <button
-                key={b.id}
-                type="button"
-                onClick={() => void switchBaby(b.id)}
-                className="px-3.5 py-2 rounded-2xl text-xs font-semibold transition-all"
-                style={{
-                  backgroundColor: active ? "var(--accent-primary)" : "var(--bg-surface-soft)",
-                  color: active ? "#fff" : "var(--text-secondary)",
-                }}
-              >
-                {b.name} {active ? "• Активен" : ""}
-              </button>
+              <div key={b.id} className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmDeleteBabyId(null);
+                    setBabyDeleteError(null);
+                    void switchBaby(b.id);
+                  }}
+                  className="px-3.5 py-2 rounded-2xl text-xs font-semibold transition-all"
+                  style={{
+                    backgroundColor: active ? "var(--accent-primary)" : "var(--bg-surface-soft)",
+                    color: active ? "#fff" : "var(--text-secondary)",
+                  }}
+                >
+                  {b.name} {active ? "• Активен" : ""}
+                </button>
+                {babies.length > 1 && !confirming && (
+                  <button
+                    type="button"
+                    aria-label={`Удалить профиль ${b.name}`}
+                    onClick={() => {
+                      setBabyDeleteError(null);
+                      setConfirmDeleteBabyId(b.id);
+                    }}
+                    className="p-2 rounded-xl soft-surface"
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {confirming && (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteBaby(b.id)}
+                      className="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-white"
+                      style={{ backgroundColor: "#dc2626" }}
+                    >
+                      Удалить
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteBabyId(null)}
+                      className="px-2 py-1.5 rounded-xl text-[11px] font-semibold soft-surface"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      Отмена
+                    </button>
+                  </div>
+                )}
+              </div>
             );
           })}
         </div>
+
+        {babyDeleteError && (
+          <p className="text-xs px-3 py-2 rounded-xl soft-surface" style={{ color: "#dc2626" }}>
+            {babyDeleteError}
+          </p>
+        )}
 
         {showAddBaby && (
           <form onSubmit={handleAddAnotherBaby} className="pt-2 border-t space-y-2.5" style={{ borderColor: "var(--border-subtle)" }}>

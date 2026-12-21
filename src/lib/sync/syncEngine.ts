@@ -209,8 +209,9 @@ export async function flushSyncQueue(): Promise<SyncResult> {
       }
 
       if (error) {
-        // Если таблица solid_foods/milestones ещё не создана (миграция 004 не применена), не блокируем остальную очередь
+        // Если таблица solid_foods/milestones ещё не создана (миграция 004 не применена), не блокируем остальную очередь, но сохраняем ошибку
         if (error.code === "42P01" || error.code === "PGRST205") {
+          lastError = `${item.table}: таблица не найдена в Supabase (проверьте миграции)`;
           if (item.id !== undefined) await db.syncQueue.delete(item.id);
           continue;
         }
@@ -634,6 +635,58 @@ export function subscribeFamilyRealtime(
         event: "*",
         schema: "public",
         table: "teeth",
+        filter: `family_id=eq.${familyId}`,
+      },
+      async () => {
+        await pullFamilyData(familyId);
+        onSyncChange?.("synced");
+      }
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "babies",
+        filter: `family_id=eq.${familyId}`,
+      },
+      async () => {
+        await pullFamilyData(familyId);
+        onSyncChange?.("synced");
+      }
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "reminders",
+        filter: `family_id=eq.${familyId}`,
+      },
+      async () => {
+        await pullFamilyData(familyId);
+        onSyncChange?.("synced");
+      }
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "solid_foods",
+        filter: `family_id=eq.${familyId}`,
+      },
+      async () => {
+        await pullFamilyData(familyId);
+        onSyncChange?.("synced");
+      }
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "milestones",
         filter: `family_id=eq.${familyId}`,
       },
       async () => {

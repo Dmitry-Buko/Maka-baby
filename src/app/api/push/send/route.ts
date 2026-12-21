@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import webpush from "web-push";
 import { z } from "zod";
+import { isApiRequestAuthorized } from "@/lib/supabase/server";
 
 const sendSchema = z.object({
   subscription: z.object({
@@ -16,6 +17,10 @@ const sendSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  if (!(await isApiRequestAuthorized(request))) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+
   const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
   const privateKey = process.env.VAPID_PRIVATE_KEY;
   const subject = process.env.VAPID_SUBJECT || "mailto:parents@example.com";

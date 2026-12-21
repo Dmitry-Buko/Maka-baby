@@ -378,6 +378,8 @@ export async function toggleToothRecord(input: {
 
   if (existing) {
     await db.teeth.delete(existing.id);
+    await queueSync("teeth", existing.id, "delete", { familyId: existing.familyId });
+    void flushSyncQueue();
     return;
   }
 
@@ -423,6 +425,56 @@ export async function addBabyProfile(input: {
 
 export async function setActiveBabyId(babyId: string): Promise<void> {
   await updateFamilySettings({ activeBabyId: babyId });
+}
+
+export async function deleteBabyProfile(
+  babyId: string
+): Promise<{ ok: boolean; error?: string }> {
+  const allBabies = await db.babies.toArray();
+  const target = allBabies.find((b) => b.id === babyId);
+  if (!target) {
+    return { ok: false, error: "Профиль малыша не найден" };
+  }
+  if (allBabies.length <= 1) {
+    return { ok: false, error: "Нельзя удалить единственный профиль малыша" };
+  }
+
+  const remaining = allBabies.filter((b) => b.id !== babyId);
+  const nextActiveId = remaining[0].id;
+
+  await db.transaction(
+    "rw",
+    [
+      db.babies,
+      db.careEvents,
+      db.reminders,
+      db.measurements,
+      db.vaccinations,
+      db.teeth,
+      db.solidFoods,
+      db.milestones,
+      db.settings,
+    ],
+    async () => {
+      await db.babies.delete(babyId);
+      await db.careEvents.where("babyId").equals(babyId).delete();
+      await db.reminders.where("babyId").equals(babyId).delete();
+      await db.measurements.where("babyId").equals(babyId).delete();
+      await db.vaccinations.where("babyId").equals(babyId).delete();
+      await db.teeth.where("babyId").equals(babyId).delete();
+      await db.solidFoods.where("babyId").equals(babyId).delete();
+      await db.milestones.where("babyId").equals(babyId).delete();
+
+      const currentSettings = await db.settings.get("current");
+      if (currentSettings && currentSettings.activeBabyId === babyId) {
+        await db.settings.put({ ...currentSettings, activeBabyId: nextActiveId });
+      }
+    }
+  );
+
+  await queueSync("babies", babyId, "delete", { familyId: target.familyId });
+  void flushSyncQueue();
+  return { ok: true };
 }
 
 // --- Этап 3: Прикорм и вехи развития (Milestones) ---

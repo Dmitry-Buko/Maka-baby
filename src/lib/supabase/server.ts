@@ -41,3 +41,24 @@ export function getSupabaseUserClient(accessToken: string): SupabaseClient | nul
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }
+
+/**
+ * Проверяет авторизацию для защищённых API-маршрутов:
+ * принимает либо `CRON_SECRET`, либо валидный JWT пользователя Supabase.
+ */
+export async function isApiRequestAuthorized(request: Request): Promise<boolean> {
+  const authHeader = request.headers.get("authorization") || "";
+  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  if (!token) return false;
+
+  const cronSecret = process.env.CRON_SECRET;
+  if (cronSecret && token === cronSecret) {
+    return true;
+  }
+
+  const userClient = getSupabaseUserClient(token);
+  if (!userClient) return false;
+
+  const { data, error } = await userClient.auth.getUser();
+  return !error && Boolean(data.user);
+}

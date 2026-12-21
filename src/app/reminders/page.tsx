@@ -204,9 +204,20 @@ export default function RemindersPage() {
   const handleTestTelegram = async () => {
     setTgMessage(null);
     try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (session?.access_token) {
+          headers.Authorization = `Bearer ${session.access_token}`;
+        }
+      }
+
       const res = await fetch("/api/telegram/notify", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           text: `🔔 Maka Baby: тестовое напоминание для семьи (${baby.name}).`,
           chatId: telegramChatId.trim() || undefined,

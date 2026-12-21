@@ -1,4 +1,4 @@
-const CACHE_NAME = "maka-baby-v4";
+const CACHE_NAME = "maka-baby-v5";
 const OFFLINE_ASSETS = [
   "/",
   "/timeline",
@@ -69,8 +69,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: "/icons/icon-192.svg",
-      badge: "/icons/icon-192.svg",
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
       tag: data.tag || "maka-baby-reminder",
       data: { url: data.url || "/" },
     })
