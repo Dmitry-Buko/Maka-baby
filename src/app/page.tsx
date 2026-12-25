@@ -71,11 +71,11 @@ export default function TodayPage() {
     <div className="space-y-5">
       {/* Header */}
       <header className="flex items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center flex-wrap gap-x-2 gap-y-1">
             <h1 className="text-2xl font-bold tracking-tight">{baby.name}</h1>
             <span
-              className="text-xs font-semibold px-2.5 py-0.5 rounded-full"
+              className="text-xs font-semibold px-2.5 py-0.5 rounded-full whitespace-nowrap shrink-0"
               style={{
                 backgroundColor: "var(--accent-primary-soft)",
                 color: "var(--accent-primary)",
@@ -89,47 +89,51 @@ export default function TodayPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void syncNow()}
-            aria-label="Синхронизировать"
-            title="Синхронизировать с телефоном второго родителя"
-            className="p-2.5 rounded-xl soft-surface transition-transform active:scale-95"
-          >
-            <RefreshCw
-              className={`w-4 h-4 ${syncStatus === "syncing" ? "animate-spin" : ""}`}
-              style={{
-                color:
-                  syncStatus === "synced"
-                    ? "var(--accent-diaper)"
-                    : syncStatus === "error"
-                    ? "var(--accent-primary)"
-                    : "var(--text-secondary)",
-              }}
-            />
-          </button>
-          <WhiteNoiseButton />
-          <Link
-            href="/reminders"
-            aria-label="Напоминания"
-            className="md:hidden p-2.5 rounded-xl soft-surface transition-transform active:scale-95"
-          >
-            <Bell className="w-4 h-4" style={{ color: "var(--text-secondary)" }} />
-          </Link>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label="Переключить ночной режим"
-            className="md:hidden p-2.5 rounded-xl soft-surface transition-transform active:scale-95"
-            title={theme === "night" ? "Дневной режим" : "Ночной режим (3 часа ночи)"}
-          >
-            {theme === "night" ? (
-              <Sun className="w-4 h-4" style={{ color: "var(--accent-primary)" }} />
-            ) : (
-              <Moon className="w-4 h-4" style={{ color: "var(--accent-sleep)" }} />
-            )}
-          </button>
+        <div className="flex flex-col items-end gap-2 shrink-0 md:flex-row md:items-center">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void syncNow()}
+              aria-label="Синхронизировать"
+              title="Синхронизировать с телефоном второго родителя"
+              className="p-2.5 rounded-xl soft-surface transition-transform active:scale-95"
+            >
+              <RefreshCw
+                className={`w-4 h-4 ${syncStatus === "syncing" ? "animate-spin" : ""}`}
+                style={{
+                  color:
+                    syncStatus === "synced"
+                      ? "var(--accent-diaper)"
+                      : syncStatus === "error"
+                      ? "var(--accent-primary)"
+                      : "var(--text-secondary)",
+                }}
+              />
+            </button>
+            <WhiteNoiseButton />
+          </div>
+          <div className="flex items-center gap-2 md:hidden">
+            <Link
+              href="/reminders"
+              aria-label="Напоминания"
+              className="p-2.5 rounded-xl soft-surface transition-transform active:scale-95"
+            >
+              <Bell className="w-4 h-4" style={{ color: "var(--text-secondary)" }} />
+            </Link>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label="Переключить ночной режим"
+              className="p-2.5 rounded-xl soft-surface transition-transform active:scale-95"
+              title={theme === "night" ? "Дневной режим" : "Ночной режим (3 часа ночи)"}
+            >
+              {theme === "night" ? (
+                <Sun className="w-4 h-4" style={{ color: "var(--accent-primary)" }} />
+              ) : (
+                <Moon className="w-4 h-4" style={{ color: "var(--accent-sleep)" }} />
+              )}
+            </button>
+          </div>
         </div>
       </header>
 

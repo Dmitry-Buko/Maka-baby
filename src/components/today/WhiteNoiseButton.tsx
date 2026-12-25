@@ -59,7 +59,7 @@ export function WhiteNoiseButton() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95"
+        className="px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95"
         style={{
           backgroundColor: playing ? "var(--accent-sleep)" : "var(--bg-surface-soft)",
           color: playing ? "#fff" : "var(--text-secondary)",

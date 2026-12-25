@@ -27,8 +27,8 @@ export function FeedingSheet({
   authorName,
   lastBreastSide,
 }: FeedingSheetProps) {
-  const [method, setMethod] = useState<FeedingMethod>("breast");
-  const [bottleContent, setBottleContent] = useState<BottleContent>("breast_milk");
+  const [method, setMethod] = useState<FeedingMethod>("bottle");
+  const [bottleContent, setBottleContent] = useState<BottleContent>("formula");
   const [amountMl, setAmountMl] = useState<number>(60);
   const [manualMinutes, setManualMinutes] = useState<number>(15);
   const [customTime, setCustomTime] = useState("");
@@ -109,17 +109,6 @@ export function FeedingSheet({
       <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl soft-surface mb-4">
         <button
           type="button"
-          onClick={() => setMethod("breast")}
-          className="py-2.5 rounded-xl text-sm font-semibold transition-all"
-          style={{
-            backgroundColor: method === "breast" ? "var(--bg-surface)" : "transparent",
-            color: method === "breast" ? "var(--accent-feeding)" : "var(--text-secondary)",
-          }}
-        >
-          Грудное (ГВ)
-        </button>
-        <button
-          type="button"
           onClick={() => setMethod("bottle")}
           className="py-2.5 rounded-xl text-sm font-semibold transition-all"
           style={{
@@ -128,6 +117,17 @@ export function FeedingSheet({
           }}
         >
           Бутылочка
+        </button>
+        <button
+          type="button"
+          onClick={() => setMethod("breast")}
+          className="py-2.5 rounded-xl text-sm font-semibold transition-all"
+          style={{
+            backgroundColor: method === "breast" ? "var(--bg-surface)" : "transparent",
+            color: method === "breast" ? "var(--accent-feeding)" : "var(--text-secondary)",
+          }}
+        >
+          Грудное (ГВ)
         </button>
       </div>
 
@@ -226,8 +226,8 @@ export function FeedingSheet({
           <div className="grid grid-cols-2 gap-2">
             {(
               [
-                { value: "breast_milk", label: "Сцеженное молоко" },
                 { value: "formula", label: "Смесь" },
+                { value: "breast_milk", label: "Сцеженное молоко" },
               ] as const
             ).map((opt) => (
               <button
